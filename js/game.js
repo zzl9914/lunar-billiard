@@ -1056,13 +1056,19 @@
   function collideWalls(ball) {
     if (ball.z > ball.r * 0.9) return false;
     const r = ball.r;
+    // Wait until the ball is a little deeper in the cushion, then average a wider
+    // set of rail pixels so a curved rail gets a stabler normal.
+    const delay = r * 0.16;
+    const reach = r + Math.max(1.4, r * 0.75);
     let nx = 0;
     let ny = 0;
     let hits = 0;
-    const x0 = Math.floor(ball.x - r - 1);
-    const y0 = Math.floor(ball.y - r - 1);
-    const x1 = Math.ceil(ball.x + r + 1);
-    const y1 = Math.ceil(ball.y + r + 1);
+    let closest = Infinity;
+    const span = reach + 1;
+    const x0 = Math.floor(ball.x - span);
+    const y0 = Math.floor(ball.y - span);
+    const x1 = Math.ceil(ball.x + span);
+    const y1 = Math.ceil(ball.y + span);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const m = maskAt(x + 0.5, y + 0.5);
@@ -1070,19 +1076,21 @@
         const dx = ball.x - (x + 0.5);
         const dy = ball.y - (y + 0.5);
         const dist = Math.hypot(dx, dy);
-        if (dist < r && dist > 0.0001) {
+        if (dist < closest) closest = dist;
+        if (dist < reach && dist > 0.0001) {
           nx += dx / dist;
           ny += dy / dist;
           hits += 1;
         }
       }
     }
-    if (!hits) return false;
+    if (!hits || closest >= r - delay) return false;
     const len = Math.hypot(nx, ny) || 1;
     nx /= len;
     ny /= len;
-    ball.x += nx * 0.55;
-    ball.y += ny * 0.55;
+    const push = Math.max(0.55, r - closest + 0.2);
+    ball.x += nx * push;
+    ball.y += ny * push;
     return LunarPhysics.collideCushion(ball, nx, ny) ? railId(nx, ny) : false;
   }
 
@@ -1410,7 +1418,7 @@
     state.kitchenOnly = false;
     state.pockets = table.pockets.map((p) => ({ ...p }));
     if (table.kind === "poly" || table.kind === "standard") state.mask = table.maskData.slice();
-    else state.mask = await loadMask("assets/" + table.mask + "?v=70");
+    else state.mask = await loadMask("assets/" + table.mask + "?v=74");
     if (loadId !== tableLoad) return;
     clearStartDisks(table);
     if (table.kind === "poly") renderPolygonImage(table);
@@ -1418,7 +1426,7 @@
       state.tableImage = LunarStandard.render(table);
       state.smoothTable = true;
     } else if (table.view) {
-      state.tableImage = await loadImage("assets/" + table.view + "?v=70");
+      state.tableImage = await loadImage("assets/" + table.view + "?v=74");
       if (loadId !== tableLoad) return;
       state.smoothTable = true;
     } else renderTableImage();
@@ -1680,10 +1688,10 @@
   }
 
   async function boot() {
-    state.moonBg = await loadImage("assets/moon-bg.jpg?v=70");
-    const res = await fetch("assets/levels.json?v=70");
+    state.moonBg = await loadImage("assets/moon-bg.jpg?v=74");
+    const res = await fetch("assets/levels.json?v=74");
     state.levels = await res.json();
-    const extraRes = await fetch("assets/extras.json?v=70");
+    const extraRes = await fetch("assets/extras.json?v=74");
     const extraData = await extraRes.json();
     state.extras = {};
     for (const table of extraData.tables) state.extras[table.id] = table;

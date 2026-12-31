@@ -5,8 +5,8 @@
   const SPIN_MU = 0.044;
   const BALL_E = 0.94;
   const BALL_MU = 0.06;
-  const CUSHION_E = 0.78;
-  const CUSHION_MU = 0.2;
+  const CUSHION_E = 0.84;
+  const CUSHION_MU = 0.1;
   const CUSHION_HEIGHT = 0.4;
   const TABLE_E = 0.42;
   const BASE_R = 5;
@@ -47,28 +47,39 @@
     }
   }
 
+  function slideWeight(slipSpeed) {
+    // Two-way softmax between rolling and sliding. Small slip stays mostly rolling.
+    const rolling = Math.exp(-(slipSpeed - 2) / 0.4);
+    return 1 / (1 + rolling);
+  }
+
   function applyCloth(ball, dt) {
     if (ball.z > 0) return;
     const slip = slipOf(ball);
     const slipSpeed = Math.hypot(slip.x, slip.y);
     const invI = 1 / inertiaOf(ball);
-    if (slipSpeed > 1.5) {
+    const slideW = slipSpeed > 1e-6 ? slideWeight(slipSpeed) : 0;
+    const rollW = 1 - slideW;
+    if (slideW > 0 && slipSpeed > 1e-6) {
       const ax = (-SLIDE_MU * G * slip.x) / slipSpeed;
       const ay = (-SLIDE_MU * G * slip.y) / slipSpeed;
-      ball.vx += ax * dt;
-      ball.vy += ay * dt;
+      ball.vx += ax * slideW * dt;
+      ball.vy += ay * slideW * dt;
       // Friction at the cloth contact changes horizontal spin toward rolling.
-      ball.wx += ball.r * ball.m * ay * invI * dt;
-      ball.wy -= ball.r * ball.m * ax * invI * dt;
-    } else {
+      ball.wx += ball.r * ball.m * ay * invI * slideW * dt;
+      ball.wy -= ball.r * ball.m * ax * invI * slideW * dt;
+    }
+    if (rollW > 0) {
       const speed = speedOf(ball);
       if (speed > 0) {
-        const decel = Math.min(speed, ROLL_MU * G * dt);
+        const decel = Math.min(speed, ROLL_MU * G * rollW * dt);
         ball.vx -= (ball.vx / speed) * decel;
         ball.vy -= (ball.vy / speed) * decel;
       }
-      ball.wx = -ball.vy / ball.r;
-      ball.wy = ball.vx / ball.r;
+      const rollWx = -ball.vy / ball.r;
+      const rollWy = ball.vx / ball.r;
+      ball.wx += (rollWx - ball.wx) * rollW;
+      ball.wy += (rollWy - ball.wy) * rollW;
     }
     if (ball.wz !== 0) {
       const decay = SPIN_MU * G * dt / ball.r;
@@ -132,6 +143,39 @@
     ball.wz = (cx * jy - cy * jx) / I;
   }
 
+  function cross(ax, ay, az, bx, by, bz) {
+    return { x: ay * bz - az * by, y: az * bx - ax * bz, z: ax * by - ay * bx };
+  }
+
+  function contactVelocity(ball, rx, ry, rz) {
+    const spin = cross(ball.wx, ball.wy, ball.wz, rx, ry, rz);
+    return {
+      x: ball.vx + spin.x,
+      y: ball.vy + spin.y,
+      z: (ball.vz || 0) + spin.z,
+    };
+  }
+
+  function applyImpulse(ball, jx, jy, jz, rx, ry, rz) {
+    ball.vx += jx / ball.m;
+    ball.vy += jy / ball.m;
+    ball.vz = (ball.vz || 0) + jz / ball.m;
+    const torque = cross(rx, ry, rz, jx, jy, jz);
+    const invI = 1 / inertiaOf(ball);
+    ball.wx += torque.x * invI;
+    ball.wy += torque.y * invI;
+    ball.wz += torque.z * invI;
+  }
+
+  function tangentSlip(rel, nx, ny, nz) {
+    const normal = rel.x * nx + rel.y * ny + rel.z * nz;
+    return {
+      x: rel.x - nx * normal,
+      y: rel.y - ny * normal,
+      z: rel.z - nz * normal,
+    };
+  }
+
   function collidePair(a, b) {
     if (a.z > 3.4 || b.z > 3.4) return false;
     const dx = b.x - a.x;
@@ -161,29 +205,53 @@
     b.vx += jn * nx * invB;
     b.vy += jn * ny * invB;
 
-    const tx = -ny;
-    const ty = nx;
-    // Surface velocity at the contact includes both balls' spin.
-    const aSurf = (a.vx - a.r * a.wy) * tx + (a.vy + a.r * a.wx) * ty + a.wz * a.r;
-    const bSurf = (b.vx - b.r * b.wy) * tx + (b.vy + b.r * b.wx) * ty + b.wz * b.r;
-    const relT = bSurf - aSurf;
-    let jt = -relT / invSum;
-    const maxT = BALL_MU * jn;
-    if (jt > maxT) jt = maxT;
-    if (jt < -maxT) jt = -maxT;
-    a.vx -= jt * tx * invA;
-    a.vy -= jt * ty * invA;
-    b.vx += jt * tx * invB;
-    b.vy += jt * ty * invB;
-    const ia = inertiaOf(a);
-    const ib = inertiaOf(b);
-    a.wz -= (jt * a.r) / ia;
-    b.wz += (jt * b.r) / ib;
-    a.wx += (jt * ty * a.r) / ia;
-    a.wy -= (jt * tx * a.r) / ia;
-    b.wx -= (jt * ty * b.r) / ib;
-    b.wy += (jt * tx * b.r) / ib;
+    // Contact slip uses the velocity of each ball at the touching point, including spin.
+    const rax = nx * a.r;
+    const ray = ny * a.r;
+    const rbx = -nx * b.r;
+    const rby = -ny * b.r;
+    const aContact = contactVelocity(a, rax, ray, 0);
+    const bContact = contactVelocity(b, rbx, rby, 0);
+    const slip = tangentSlip(
+      {
+        x: aContact.x - bContact.x,
+        y: aContact.y - bContact.y,
+        z: aContact.z - bContact.z,
+      },
+      nx,
+      ny,
+      0
+    );
+    const slipSpeed = Math.hypot(slip.x, slip.y, slip.z);
+    if (slipSpeed > 1e-6) {
+      const ux = slip.x / slipSpeed;
+      const uy = slip.y / slipSpeed;
+      const uz = slip.z / slipSpeed;
+      // Unit friction impulse on A, opposite the slip. Spin change is included,
+      // so the impulse that stops sliding is smaller than a linear-only estimate.
+      const aDelta = contactDelta(a, -ux, -uy, -uz, rax, ray, 0);
+      const bDelta = contactDelta(b, ux, uy, uz, rbx, rby, 0);
+      const resist = (aDelta.x - bDelta.x) * -ux + (aDelta.y - bDelta.y) * -uy + (aDelta.z - bDelta.z) * -uz;
+      let jt = resist > 1e-8 ? slipSpeed / resist : 0;
+      const maxT = BALL_MU * jn;
+      if (jt > maxT) jt = maxT;
+      applyImpulse(a, -ux * jt, -uy * jt, -uz * jt, rax, ray, 0);
+      applyImpulse(b, ux * jt, uy * jt, uz * jt, rbx, rby, 0);
+    }
     return true;
+  }
+
+  function contactDelta(ball, jx, jy, jz, rx, ry, rz) {
+    const invM = 1 / ball.m;
+    const torque = cross(rx, ry, rz, jx, jy, jz);
+    const invI = 1 / inertiaOf(ball);
+    const dw = { x: torque.x * invI, y: torque.y * invI, z: torque.z * invI };
+    const spin = cross(dw.x, dw.y, dw.z, rx, ry, rz);
+    return {
+      x: jx * invM + spin.x,
+      y: jy * invM + spin.y,
+      z: jz * invM + spin.z,
+    };
   }
 
   function collideCushion(ball, nx, ny) {
@@ -193,26 +261,30 @@
     ball.vx += (jn * nx) / ball.m;
     ball.vy += (jn * ny) / ball.m;
 
-    const tx = -ny;
-    const ty = nx;
-    const slip = slipOf(ball);
-    const vt = ball.vx * tx + ball.vy * ty + ball.wz * ball.r;
-    let jt = -vt * ball.m;
-    const maxT = CUSHION_MU * jn;
-    if (jt > maxT) jt = maxT;
-    if (jt < -maxT) jt = -maxT;
-    ball.vx += (jt * tx) / ball.m;
-    ball.vy += (jt * ty) / ball.m;
-    const I = inertiaOf(ball);
-    ball.wz -= (jt * ball.r) / I;
-
     // Cushion nose hits above the centre. The impulse points away from the rail,
     // so the torque reverses the running spin instead of adding to it.
     const h = CUSHION_HEIGHT * ball.r;
+    const horiz = Math.sqrt(Math.max(0, ball.r * ball.r - h * h));
+    const rx = -nx * horiz;
+    const ry = -ny * horiz;
+    const I = inertiaOf(ball);
     ball.wx -= (jn * ny * h) / I;
     ball.wy += (jn * nx * h) / I;
-    ball.vx *= 0.995;
-    ball.vy *= 0.995;
+
+    const contact = contactVelocity(ball, rx, ry, h);
+    const slip = tangentSlip(contact, nx, ny, 0);
+    const slipSpeed = Math.hypot(slip.x, slip.y, slip.z);
+    if (slipSpeed > 1e-6) {
+      const ux = slip.x / slipSpeed;
+      const uy = slip.y / slipSpeed;
+      const uz = slip.z / slipSpeed;
+      const delta = contactDelta(ball, -ux, -uy, -uz, rx, ry, h);
+      const resist = delta.x * -ux + delta.y * -uy + delta.z * -uz;
+      let jt = resist > 1e-8 ? slipSpeed / resist : 0;
+      const maxT = CUSHION_MU * jn;
+      if (jt > maxT) jt = maxT;
+      applyImpulse(ball, -ux * jt, -uy * jt, -uz * jt, rx, ry, h);
+    }
     return true;
   }
 
