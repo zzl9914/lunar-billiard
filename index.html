@@ -1,10 +1,15 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-asset-v="1">
 <head>
   <meta charset="UTF-8" />
+  <!-- All assets are same-origin and static; no inline script/style, no eval,
+       no third-party frames. SRI is intentionally omitted: it applies to
+       <script>/<link> on CDNs, while SVG here is fetched and decoded locally. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lunar Biliard</title>
-  <link rel="stylesheet" href="css/game.css?v=78" />
+  <link rel="stylesheet" href="css/game.css?v=1" />
 </head>
 <body>
   <div id="app">
@@ -155,9 +160,9 @@
     </div>
   </div>
 
-  <script src="js/physics.js?v=78"></script>
-  <script src="js/standard.js?v=78"></script>
-  <script src="js/svg-decode.js?v=78"></script>
-  <script src="js/game.js?v=78"></script>
+  <script src="js/physics.js?v=1"></script>
+  <script src="js/standard.js?v=1"></script>
+  <script src="js/svg-decode.js?v=1"></script>
+  <script src="js/game.js?v=1"></script>
 </body>
 </html>

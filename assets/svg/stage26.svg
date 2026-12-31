@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="4096" height="3840" viewBox="0 0 256 240">
+<title>左箭头台</title>
 <rect width="256" height="240" fill="#ffffff"/>
 <g fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
 <line x1="112.500" y1="55.833" x2="160.500" y2="55.833"/>
@@ -17,18 +18,18 @@
 <line x1="104.000" y1="120.333" x2="96.000" y2="128.333"/>
 </g>
 <g fill="none" stroke="#0000FF" stroke-width="1">
-<circle cx="136.00" cy="64.333" r="7.50"/>
-<circle cx="136.00" cy="176.333" r="7.50"/>
+<circle cx="136.00" cy="64.333" r="6.20"/>
+<circle cx="136.00" cy="176.333" r="6.20"/>
 </g>
 <g stroke="#00ff00" stroke-width="1">
-<circle cx="152.50" cy="104.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="168.50" cy="104.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="136.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="184.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="200.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="4" cx="152.50" cy="104.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="5" cx="168.50" cy="104.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="3" cx="136.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="2" cx="184.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="1" cx="200.50" cy="120.833" r="5.00" fill="none" stroke="#00ff00"/>
 <circle cx="216.50" cy="120.833" r="5.00" fill="#00ff00" stroke="#00ff00"/>
-<circle cx="152.50" cy="136.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="168.50" cy="136.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="6" cx="152.50" cy="136.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="7" cx="168.50" cy="136.833" r="5.00" fill="none" stroke="#00ff00"/>
 </g>
 <g fill="#000000" stroke="none">
 <rect x="97" y="24" width="1" height="1"/>

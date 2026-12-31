@@ -64,32 +64,24 @@
     };
   }
 
-  function makeMouthPocket(mouthX, mouthY, ox, oy, mouth, pocketR, neck, scale) {
+  function makeMouthPocket(mouthX, mouthY, ox, oy, pocketR, neck, scale) {
     const out = neck + pocketR * scale * 0.35;
     return {
       x: mouthX + ox * out,
       y: mouthY + oy * out,
       r: pocketR * scale,
-      mouth: true,
-      ox,
-      oy,
-      mouthX,
-      mouthY,
-      half: (mouth * scale) / 2,
-      cutHalf: (mouth * scale) / 2 + 0.55,
-      neck: neck + RAIL + 2,
     };
   }
 
-  function sixMouthPockets(box, cornerMouth, sideMouth, cornerR, sideR, neck, scale) {
+  function sixMouthPockets(box, cornerR, sideR, neck, scale) {
     const corner = Math.SQRT1_2;
     return [
-      makeMouthPocket(box.left, box.top, -corner, -corner, cornerMouth, cornerR, neck, scale),
-      makeMouthPocket(box.midX, box.top, 0, -1, sideMouth, sideR, neck, scale),
-      makeMouthPocket(box.right, box.top, corner, -corner, cornerMouth, cornerR, neck, scale),
-      makeMouthPocket(box.left, box.bottom, -corner, corner, cornerMouth, cornerR, neck, scale),
-      makeMouthPocket(box.midX, box.bottom, 0, 1, sideMouth, sideR, neck, scale),
-      makeMouthPocket(box.right, box.bottom, corner, corner, cornerMouth, cornerR, neck, scale),
+      makeMouthPocket(box.left, box.top, -corner, -corner, cornerR, neck, scale),
+      makeMouthPocket(box.midX, box.top, 0, -1, sideR, neck, scale),
+      makeMouthPocket(box.right, box.top, corner, -corner, cornerR, neck, scale),
+      makeMouthPocket(box.left, box.bottom, -corner, corner, cornerR, neck, scale),
+      makeMouthPocket(box.midX, box.bottom, 0, 1, sideR, neck, scale),
+      makeMouthPocket(box.right, box.bottom, corner, corner, cornerR, neck, scale),
     ];
   }
 
@@ -113,7 +105,7 @@
     const scale = pocketScale(options);
     const unit = PLAY_L / 3569;
     const r = 26.25 * unit;
-    const pockets = sixMouthPockets(box, 87 * unit, 98 * unit, 46 * unit, 50 * unit, 8 * unit, scale);
+    const pockets = sixMouthPockets(box, 46 * unit, 50 * unit, 8 * unit, scale);
     const baulkX = box.left + 737 * unit;
     const d = 292 * unit;
     const balls = [];
@@ -148,7 +140,7 @@
     const scale = pocketScale(options);
     const unit = PLAY_L / 2540;
     const r = 28.575 * unit;
-    const pockets = sixMouthPockets(box, 115.9 * unit, 128.6 * unit, 58 * unit, 64 * unit, 18 * unit, scale);
+    const pockets = sixMouthPockets(box, 58 * unit, 64 * unit, 18 * unit, scale);
     const headX = box.left + PLAY_L * 0.25;
     const footX = box.left + PLAY_L * 0.75;
     let balls;
@@ -188,7 +180,7 @@
     const scale = pocketScale(options);
     const unit = PLAY_L / 3550;
     const r = 34 * unit;
-    const pockets = sixMouthPockets(box, 72.5 * unit, 82.5 * unit, 38 * unit, 43 * unit, 16 * unit, scale);
+    const pockets = sixMouthPockets(box, 38 * unit, 43 * unit, 16 * unit, scale);
     const headX = box.left + PLAY_L * 0.25;
     const footX = box.left + PLAY_L * 0.75;
     const balls = rackTriangle(footX, box.midY, 5, r, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -485,5 +477,6 @@
     lowestBall,
     redsLeft,
     snookerBallOn,
+    pocketScale,
   };
 })(typeof window !== "undefined" ? window : globalThis);

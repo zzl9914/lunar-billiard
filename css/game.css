@@ -88,6 +88,16 @@ button, input { font: inherit; }
   pointer-events: none;
 }
 
+.banner.error-banner {
+  max-width: 90%;
+  border-color: #ff7b7b;
+  background: rgba(58, 12, 16, 0.95);
+  color: #ffd9d9;
+  border-radius: 10px;
+  text-align: center;
+  line-height: 1.5;
+}
+
 .hidden { display: none; }
 
 .cover {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="4096" height="3840" viewBox="0 0 256 240">
+<title>正七边形</title>
 <rect width="256" height="240" fill="#ffffff"/>
 <g fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
 <line x1="188.983" y1="155.513" x2="142.713" y2="191.630"/>
@@ -25,14 +26,14 @@
 </g>
 <g stroke="#00ff00" stroke-width="1">
 <circle cx="86.06" cy="119.44" r="2.50" fill="#00ff00" stroke="#00ff00"/>
-<circle cx="152.85" cy="120.12" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="157.26" cy="122.73" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="157.31" cy="117.61" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="161.67" cy="125.34" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="161.78" cy="115.09" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="166.14" cy="122.82" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="166.19" cy="117.70" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="170.60" cy="120.31" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="161.72" cy="120.21" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="1" cx="152.85" cy="120.12" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="2" cx="157.26" cy="122.73" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="3" cx="157.31" cy="117.61" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="4" cx="161.67" cy="125.34" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="5" cx="161.78" cy="115.09" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="6" cx="166.14" cy="122.82" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="7" cx="166.19" cy="117.70" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="8" cx="170.60" cy="120.31" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="9" cx="161.72" cy="120.21" r="2.50" fill="none" stroke="#00ff00"/>
 </g>
 </svg>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="4096" height="3840" viewBox="0 0 256 240">
+<title>60° 弧</title>
 <rect width="256" height="240" fill="#ffffff"/>
 <g fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
 <path d="M 113.893 53.052 A 147.537 147.537 0 0 1 200.858 165.539"/>
@@ -17,14 +18,14 @@
 </g>
 <g stroke="#00ff00" stroke-width="1">
 <circle cx="92.20" cy="159.62" r="2.50" fill="#00ff00" stroke="#00ff00"/>
-<circle cx="154.75" cy="111.15" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="159.83" cy="110.45" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="156.69" cy="106.40" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="164.91" cy="109.76" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="158.63" cy="101.66" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="166.84" cy="105.02" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="163.71" cy="100.96" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="168.78" cy="100.27" r="2.50" fill="none" stroke="#00ff00"/>
-<circle cx="161.77" cy="105.71" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="1" cx="154.75" cy="111.15" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="2" cx="159.83" cy="110.45" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="3" cx="156.69" cy="106.40" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="4" cx="164.91" cy="109.76" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="5" cx="158.63" cy="101.66" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="6" cx="166.84" cy="105.02" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="7" cx="163.71" cy="100.96" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="8" cx="168.78" cy="100.27" r="2.50" fill="none" stroke="#00ff00"/>
+<circle data-n="9" cx="161.77" cy="105.71" r="2.50" fill="none" stroke="#00ff00"/>
 </g>
 </svg>

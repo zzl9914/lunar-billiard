@@ -4,6 +4,9 @@
   const SCALE = 3;
   const BALL_R = 5.0;
   const STEP = 1 / 180;
+  const STAGE_COUNT = 60;
+  // Injected by asset-version.py; 1 is the first version of the counter.
+  const ASSET_V = Number(document.documentElement.dataset.assetV) || 1;
   const MAG_SIZE = 210;
   const MAG_SCALE = 24;
   const MAG_PAD = 12;
@@ -27,6 +30,15 @@
     "arc-270",
     "ellipse",
   ];
+
+  // Only these ids may reach the SVG URL builder. Menu buttons and keyboard
+  // shortcuts are internal, but the whitelist keeps a malformed id from ever
+  // turning into an arbitrary path.
+  const ALLOWED_TABLE_IDS = new Set([
+    ...Object.keys(LunarStandard.RULES).map((key) => LunarStandard.RULES[key].table).filter(Boolean),
+    ...EXTRA_ORDER,
+    ...Array.from({ length: STAGE_COUNT }, (_, i) => String(i + 1)),
+  ]);
 
   const BALL_COLORS = {
     1: "#3d7cff",
@@ -78,8 +90,6 @@
   };
 
   const state = {
-    levels: null,
-    extras: null,
     big: false,
     calc: false,
     rules: "lunar",
@@ -190,30 +200,43 @@
     if (state.balls.length) separateSpawn();
   }
 
+  let coverError = "";
+
   function showBanner(text) {
     ui.banner.textContent = text;
     ui.banner.classList.toggle("hidden", !text);
+    ui.banner.classList.remove("error-banner");
   }
 
-  function loadImage(src) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error("无法读取 " + src));
-      img.src = src;
-    });
+  // Every async entry point funnels failures here: visible on the banner, in
+  // the top bar and (while the cover is up) on the cover canvas itself.
+  function reportError(context, err) {
+    const detail = err && err.message ? err.message : String(err);
+    const message = context + "：" + detail;
+    ui.topMeta.textContent = message;
+    showBanner(message);
+    ui.banner.classList.add("error-banner");
+    if (coverOpen) coverError = message;
+    console.error("[" + context + "]", err);
   }
 
   function chooseDecodeScale() {
-    const mem = navigator.deviceMemory || 4;
-    const cores = navigator.hardwareConcurrency || 4;
+    // deviceMemory is non-standard (Chromium only); guard the type so a spoofed
+    // or partial implementation cannot change the branch accidentally.
+    const mem = typeof navigator.deviceMemory === "number" ? navigator.deviceMemory : 4;
+    const cores = typeof navigator.hardwareConcurrency === "number" ? navigator.hardwareConcurrency : 4;
     if (mem <= 2 || cores <= 2) return 2;
     if (cores >= 8 && mem >= 8) return 6;
     return 4;
   }
 
+  function isAllowedTableId(id) {
+    return ALLOWED_TABLE_IDS.has(String(id));
+  }
+
   function svgUrl(table) {
     if (table.kind === "lunar") return "assets/svg/stage" + String(table.id).padStart(2, "0") + ".svg";
+    if (!isAllowedTableId(table.id)) throw new Error("未知球台 id：" + String(table.id));
     return "assets/svg/" + table.id + ".svg";
   }
 
@@ -680,7 +703,8 @@
 
   function pocketRim(x, y) {
     for (const pocket of state.pockets) {
-      if (Math.hypot(x - pocket.x, y - pocket.y) <= pocket.r + 1.7) return true;
+      const reach = typeof pocket.mouth === "number" ? pocket.mouth + 0.45 : pocket.r + 1.7;
+      if (Math.hypot(x - pocket.x, y - pocket.y) <= reach) return true;
     }
     return false;
   }
@@ -773,7 +797,10 @@
 
     for (const ball of state.balls) {
       if (!ball.alive) continue;
-      const rail = collideWalls(ball);
+      // Drop first when the center is already in the hole. Checking the cushion
+      // first lets a leftover pocket-rim pixel kick the ball back out.
+      let pocket = state.rules === "carom" ? null : pocketCapture(ball);
+      const rail = pocket ? false : collideWalls(ball);
       if (rail && shot) {
         shot.railAfterContact = shot.railAfterContact || shot.hitObject;
         if (isCueBall(ball)) {
@@ -786,7 +813,7 @@
           shot.railedBalls.push(ball.n);
         }
       }
-      const pocket = state.rules === "carom" ? null : pocketCapture(ball);
+      if (!pocket) pocket = state.rules === "carom" ? null : pocketCapture(ball);
       if (pocket) {
         ball.alive = false;
         ball.vx = 0;
@@ -1036,12 +1063,37 @@
   let tableLoad = 0;
 
   async function startTable(tableId, options) {
+    if (!isAllowedTableId(tableId)) {
+      reportError("球台选择", new Error("未知球台 id：" + String(tableId)));
+      return;
+    }
+    try {
+      await loadTable(tableId, options);
+    } catch (err) {
+      reportError("载入球台 " + tableId, err);
+    }
+  }
+
+  async function loadTable(tableId, options) {
     const loadId = ++tableLoad;
     let table;
     const standard = LunarStandard.build(tableId, { big: state.big });
     if (standard) table = standard;
-    else if (state.extras[tableId]) table = state.extras[tableId];
-    else table = state.levels.stages.find((s) => s.id === tableId);
+    else {
+      const lunar = typeof tableId === "number" || /^\d+$/.test(String(tableId));
+      const id = lunar ? Number(tableId) : tableId;
+      const url = (lunar ? "assets/svg/stage" + String(id).padStart(2, "0") : "assets/svg/" + id) + ".svg?v=" + ASSET_V;
+      const setup = LunarSvg.parseSetup(await LunarSvg.fetchText(url), url);
+      table = {
+        id,
+        name: setup.name,
+        kind: lunar ? "lunar" : "extra",
+        cue: setup.cue,
+        balls: setup.balls,
+        ballRadius: setup.ballRadius,
+        pockets: setup.pockets,
+      };
+    }
 
     state.tableId = tableId;
     state.table = table;
@@ -1056,10 +1108,10 @@
     state.fouls = [0, 0];
     state.needCuePick = false;
     state.kitchenOnly = false;
-    const decoded = await LunarSvg.decode(svgUrl(table) + "?v=78", {
+    const decoded = await LunarSvg.decode(svgUrl(table) + "?v=" + ASSET_V, {
       scale: state.decodeScale,
       seeds: [table.cue, ...table.balls],
-      pocketScale: table.kind === "standard" && state.big ? 1.5 : 1,
+      pocketScale: table.kind === "standard" ? LunarStandard.pocketScale({ big: state.big }) : 1,
     });
     if (loadId !== tableLoad) return;
     state.mask = decoded.mask;
@@ -1114,7 +1166,7 @@
     }
     if (LunarStandard.build(state.tableId)) return startTable(state.tableId);
     const id = Number(state.tableId) || 1;
-    return startTable(id >= 60 ? EXTRA_ORDER[0] : id + 1);
+    return startTable(id >= STAGE_COUNT ? EXTRA_ORDER[0] : id + 1);
   }
 
   function bindTip() {
@@ -1303,17 +1355,37 @@
     });
   }
 
-  function buildMenu() {
-    ui.stageGrid.innerHTML = "";
-    for (const stage of state.levels.stages) {
+  async function buildMenu() {
+    ui.stageGrid.replaceChildren();
+    let failed = 0;
+    const stages = await Promise.all(
+      Array.from({ length: STAGE_COUNT }, async (_, index) => {
+        const id = index + 1;
+        const url = "assets/svg/stage" + String(id).padStart(2, "0") + ".svg?v=" + ASSET_V;
+        try {
+          const setup = LunarSvg.parseSetup(await LunarSvg.fetchText(url), url);
+          return { id, name: setup.name || "第 " + id + " 关" };
+        } catch (err) {
+          // One missing name must not blank out all 60 buttons.
+          failed++;
+          console.error("[关卡目录]", url, err);
+          return { id, name: "名称暂不可用" };
+        }
+      })
+    );
+    for (const stage of stages) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "stage-btn";
       btn.dataset.stage = String(stage.id);
-      btn.innerHTML = "第 " + stage.id + " 关<small>" + stage.name + "</small>";
+      btn.append(document.createTextNode("第 " + stage.id + " 关"));
+      const small = document.createElement("small");
+      small.textContent = stage.name;
+      btn.appendChild(small);
       btn.addEventListener("click", () => startTable(stage.id));
       ui.stageGrid.appendChild(btn);
     }
+    if (failed) reportError("关卡目录", new Error(failed + " 关名称读取失败，仍可点击进入"));
   }
 
   let last = performance.now();
@@ -1328,14 +1400,13 @@
 
   async function boot() {
     state.decodeScale = chooseDecodeScale();
-    state.moonBg = await loadImage("assets/moon-bg.jpg?v=78");
-    const res = await fetch("assets/levels.json?v=78");
-    state.levels = await res.json();
-    const extraRes = await fetch("assets/extras.json?v=78");
-    const extraData = await extraRes.json();
-    state.extras = {};
-    for (const table of extraData.tables) state.extras[table.id] = table;
-    buildMenu();
+    try {
+      state.moonBg = await LunarSvg.loadImage("assets/moon-bg.jpg?v=" + ASSET_V);
+    } catch (err) {
+      // CSS background remains as the fallback; drawScene guards on moonBg.
+      console.error("[背景图]", err);
+    }
+    await buildMenu();
     bindUi();
     bindCanvas();
     bindTip();
@@ -1394,6 +1465,13 @@
     drawCoverTitle("Lunar Biliard", 52);
     if (Math.floor(performance.now() / 480) % 2 === 0) {
       drawCoverPrompt("PRESS ANY KEY TO ENTER", 96);
+    }
+    if (coverError) {
+      coverCtx.fillStyle = "#ff8a8a";
+      coverCtx.font = "8px monospace";
+      coverCtx.textAlign = "center";
+      coverCtx.fillText(coverError.slice(0, 64), 128, 208);
+      coverCtx.textAlign = "left";
     }
   }
 
@@ -1456,8 +1534,5 @@
 
   drawCover();
 
-  boot().catch((err) => {
-    ui.topMeta.textContent = "载入失败：" + err.message;
-    console.error(err);
-  });
+  boot().catch((err) => reportError("初始化", err));
 })();

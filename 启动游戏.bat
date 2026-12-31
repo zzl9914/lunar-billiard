@@ -28,6 +28,13 @@ if not errorlevel 1 (
   goto findport
 )
 
+%PY% "%~dp0asset-version.py"
+if errorlevel 1 (
+  echo Asset version generation failed.
+  pause
+  exit /b 1
+)
+
 echo 正在启动 Lunar Biliard
 echo 地址：http://127.0.0.1:%PORT%/
 echo 关闭本窗口即可停止游戏。

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="4096" height="3840" viewBox="0 0 256 240">
+<title>Z 字台</title>
 <rect width="256" height="240" fill="#ffffff"/>
 <g fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
 <line x1="39.500" y1="51.833" x2="216.500" y2="51.833"/>
@@ -12,20 +13,20 @@
 <line x1="39.500" y1="51.833" x2="72.500" y2="84.833"/>
 </g>
 <g fill="none" stroke="#0000FF" stroke-width="1">
-<circle cx="64.00" cy="60.333" r="7.50"/>
-<circle cx="192.00" cy="60.333" r="7.50"/>
-<circle cx="64.00" cy="180.333" r="7.50"/>
-<circle cx="192.00" cy="180.333" r="7.50"/>
+<circle cx="64.00" cy="60.333" r="6.20"/>
+<circle cx="192.00" cy="60.333" r="6.20"/>
+<circle cx="64.00" cy="180.333" r="6.20"/>
+<circle cx="192.00" cy="180.333" r="6.20"/>
 </g>
 <g stroke="#00ff00" stroke-width="1">
-<circle cx="96.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="120.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="144.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="168.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="4" cx="96.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="5" cx="120.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="6" cx="144.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="7" cx="168.50" cy="64.833" r="5.00" fill="none" stroke="#00ff00"/>
 <circle cx="96.50" cy="164.833" r="5.00" fill="#00ff00" stroke="#00ff00"/>
-<circle cx="120.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="144.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
-<circle cx="168.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="1" cx="120.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="2" cx="144.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
+<circle data-n="3" cx="168.50" cy="164.833" r="5.00" fill="none" stroke="#00ff00"/>
 </g>
 <g fill="#000000" stroke="none">
 <rect x="97" y="24" width="1" height="1"/>
