@@ -289,11 +289,7 @@
   }
 
   root.LunarPhysics = {
-    G,
     massOf,
-    inertiaOf,
-    slipOf,
-    speedOf,
     integrate,
     strike,
     collidePair,

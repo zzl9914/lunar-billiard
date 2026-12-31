@@ -96,9 +96,12 @@
     tableId: null,
     table: null,
     mask: null,
+    maskW: NES_W,
+    maskH: NES_H,
+    maskScale: 1,
+    decodeScale: 4,
     tableImage: null,
     moonBg: null,
-    smoothTable: false,
     balls: [],
     pockets: [],
     aim: -Math.PI / 2,
@@ -115,7 +118,6 @@
     draggingCue: false,
     draggingTip: false,
     shot: null,
-    message: "",
     settleTimer: 0,
     pointerX: 128,
     pointerY: 148,
@@ -180,16 +182,6 @@
     return "大母球模式中，母球半径增大 50%，标准球台的袋口和袋洞也放大 50%。计算模式中，所有球的半径缩小到原先的 10%，球会发光，鼠标附近会放大显示在框内。";
   }
 
-  function refreshStandardTable() {
-    const rebuilt = LunarStandard.build(state.tableId, { big: state.big });
-    if (!rebuilt) return;
-    state.table = rebuilt;
-    state.pockets = rebuilt.pockets.map((p) => ({ ...p }));
-    state.mask = rebuilt.maskData.slice();
-    state.tableImage = LunarStandard.render(rebuilt);
-    state.smoothTable = true;
-  }
-
   function applyRadii() {
     for (const ball of state.balls) {
       ball.r = radiusForBall(ball);
@@ -199,7 +191,6 @@
   }
 
   function showBanner(text) {
-    state.message = text;
     ui.banner.textContent = text;
     ui.banner.classList.toggle("hidden", !text);
   }
@@ -213,293 +204,45 @@
     });
   }
 
-  async function loadMask(src) {
-    const img = await loadImage(src);
-    const off = document.createElement("canvas");
-    off.width = NES_W;
-    off.height = NES_H;
-    const octx = off.getContext("2d");
-    octx.drawImage(img, 0, 0);
-    const data = octx.getImageData(0, 0, NES_W, NES_H).data;
-    const mask = new Uint8Array(NES_W * NES_H);
-    for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4];
-    return mask;
+  function chooseDecodeScale() {
+    const mem = navigator.deviceMemory || 4;
+    const cores = navigator.hardwareConcurrency || 4;
+    if (mem <= 2 || cores <= 2) return 2;
+    if (cores >= 8 && mem >= 8) return 6;
+    return 4;
+  }
+
+  function svgUrl(table) {
+    if (table.kind === "lunar") return "assets/svg/stage" + String(table.id).padStart(2, "0") + ".svg";
+    return "assets/svg/" + table.id + ".svg";
   }
 
   function maskAt(x, y) {
-    const ix = Math.floor(x);
-    const iy = Math.floor(y);
-    if (ix < 0 || iy < 0 || ix >= NES_W || iy >= NES_H) return 3;
-    return state.mask[iy * NES_W + ix];
+    const scale = state.maskScale || 1;
+    const ix = Math.floor(x * scale);
+    const iy = Math.floor(y * scale);
+    if (ix < 0 || iy < 0 || ix >= state.maskW || iy >= state.maskH) return 3;
+    return state.mask[iy * state.maskW + ix];
   }
 
   function clearStartDisks(table) {
     const spots = [table.cue, ...table.balls];
+    const scale = state.maskScale || 1;
     for (const spot of spots) {
       const r = 7.2;
-      const x0 = Math.max(0, Math.floor(spot.x - r));
-      const y0 = Math.max(0, Math.floor(spot.y - r));
-      const x1 = Math.min(NES_W - 1, Math.ceil(spot.x + r));
-      const y1 = Math.min(NES_H - 1, Math.ceil(spot.y + r));
+      const x0 = Math.max(0, Math.floor((spot.x - r) * scale));
+      const y0 = Math.max(0, Math.floor((spot.y - r) * scale));
+      const x1 = Math.min(state.maskW - 1, Math.ceil((spot.x + r) * scale));
+      const y1 = Math.min(state.maskH - 1, Math.ceil((spot.y + r) * scale));
       for (let y = y0; y <= y1; y++) {
         for (let x = x0; x <= x1; x++) {
-          const dx = x + 0.5 - spot.x;
-          const dy = y + 0.5 - spot.y;
-          if (dx * dx + dy * dy <= r * r && state.mask[y * NES_W + x] !== 2) {
-            state.mask[y * NES_W + x] = 0;
-          }
+          const dx = (x + 0.5) / scale - spot.x;
+          const dy = (y + 0.5) / scale - spot.y;
+          const i = y * state.maskW + x;
+          if (dx * dx + dy * dy <= r * r && state.mask[i] !== 2) state.mask[i] = 0;
         }
       }
     }
-  }
-
-  function pointInPoly(x, y, verts) {
-    let inside = false;
-    for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
-      const xi = verts[i].x;
-      const yi = verts[i].y;
-      const xj = verts[j].x;
-      const yj = verts[j].y;
-      const hit = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-      if (hit) inside = !inside;
-    }
-    return inside;
-  }
-
-  function distToSegment(px, py, ax, ay, bx, by) {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const len2 = dx * dx + dy * dy || 1;
-    let t = ((px - ax) * dx + (py - ay) * dy) / len2;
-    t = Math.max(0, Math.min(1, t));
-    return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
-  }
-
-  function edgeDistance(x, y, verts) {
-    let edge = 99;
-    for (let i = 0; i < verts.length; i++) {
-      const a = verts[i];
-      const b = verts[(i + 1) % verts.length];
-      edge = Math.min(edge, distToSegment(x, y, a.x, a.y, b.x, b.y));
-    }
-    return edge;
-  }
-
-  function signedArea(verts) {
-    let area = 0;
-    for (let i = 0; i < verts.length; i++) {
-      const a = verts[i];
-      const b = verts[(i + 1) % verts.length];
-      area += a.x * b.y - b.x * a.y;
-    }
-    return area / 2;
-  }
-
-  function isConvexCorner(verts, i) {
-    const prev = verts[(i + verts.length - 1) % verts.length];
-    const cur = verts[i];
-    const next = verts[(i + 1) % verts.length];
-    const cross = (cur.x - prev.x) * (next.y - cur.y) - (cur.y - prev.y) * (next.x - cur.x);
-    return signedArea(verts) >= 0 ? cross >= 0 : cross <= 0;
-  }
-
-  function clearPolySpot(verts, pockets, x, y, r, occupied, gap) {
-    if (!pointInPoly(x, y, verts)) return false;
-    if (edgeDistance(x, y, verts) < r + 2.4) return false;
-    for (const p of pockets) {
-      if (Math.hypot(p.x - x, p.y - y) < p.r + r + 1.2) return false;
-    }
-    const sep = gap == null ? 0.8 : gap;
-    if (occupied) {
-      for (const o of occupied) {
-        if (Math.hypot(o.x - x, o.y - y) < o.r + r + sep) return false;
-      }
-    }
-    return true;
-  }
-
-  function findPolySpot(verts, pockets, x, y, r, occupied) {
-    if (clearPolySpot(verts, pockets, x, y, r, occupied)) return { x, y };
-    for (let rad = 2; rad <= 90; rad += 2) {
-      for (let a = 0; a < 24; a++) {
-        const ang = (a / 24) * Math.PI * 2;
-        const nx = x + Math.cos(ang) * rad;
-        const ny = y + Math.sin(ang) * rad;
-        if (clearPolySpot(verts, pockets, nx, ny, r, occupied)) return { x: nx, y: ny };
-      }
-    }
-    let best = null;
-    let bestScore = -1;
-    for (let yy = 10; yy < NES_H - 10; yy += 2) {
-      for (let xx = 10; xx < NES_W - 10; xx += 2) {
-        if (!clearPolySpot(verts, pockets, xx, yy, r, occupied)) continue;
-        let pocketGap = 99;
-        for (const p of pockets) pocketGap = Math.min(pocketGap, Math.hypot(p.x - xx, p.y - yy) - p.r);
-        const score = edgeDistance(xx, yy, verts) + pocketGap;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { x: xx, y: yy };
-        }
-      }
-    }
-    return best || { x, y };
-  }
-
-  function buildPolygonTable(id, name) {
-    const spec = state.polygons[id];
-    const verts = spec.verts.map((p) => ({ x: p[0], y: p[1] }));
-    const cx = spec.center[0];
-    const cy = spec.center[1];
-    const pockets = [];
-    for (let i = 0; i < verts.length; i++) {
-      if (!isConvexCorner(verts, i)) continue;
-      pockets.push({ x: verts[i].x, y: verts[i].y, r: 7.2 });
-    }
-    pockets.push({ x: cx, y: cy, r: 8.4 });
-
-    const mask = new Uint8Array(NES_W * NES_H);
-    mask.fill(3);
-    for (let y = 0; y < NES_H; y++) {
-      for (let x = 0; x < NES_W; x++) {
-        const px = x + 0.5;
-        const py = y + 0.5;
-        if (!pointInPoly(px, py, verts)) {
-          let near = false;
-          for (let i = 0; i < verts.length; i++) {
-            const a = verts[i];
-            const b = verts[(i + 1) % verts.length];
-            if (distToSegment(px, py, a.x, a.y, b.x, b.y) <= 8.5) near = true;
-          }
-          mask[y * NES_W + x] = near ? 1 : 3;
-          continue;
-        }
-        let edge = 99;
-        for (let i = 0; i < verts.length; i++) {
-          const a = verts[i];
-          const b = verts[(i + 1) % verts.length];
-          edge = Math.min(edge, distToSegment(px, py, a.x, a.y, b.x, b.y));
-        }
-        mask[y * NES_W + x] = edge < 7.2 ? 1 : 0;
-      }
-    }
-    for (const p of pockets) {
-      const r = p.r + 1.4;
-      for (let y = Math.floor(p.y - r); y <= Math.ceil(p.y + r); y++) {
-        for (let x = Math.floor(p.x - r); x <= Math.ceil(p.x + r); x++) {
-          if (x < 0 || y < 0 || x >= NES_W || y >= NES_H) continue;
-          const dx = x + 0.5 - p.x;
-          const dy = y + 0.5 - p.y;
-          if (dx * dx + dy * dy <= r * r) mask[y * NES_W + x] = 2;
-        }
-      }
-    }
-
-    const count = id.includes("heptagon") ? 7 : 6;
-    const rows = count === 7 ? [1, 2, 4] : [1, 2, 3];
-    const rackAt = (ox, oy) => {
-      const spots = [];
-      let n = 1;
-      for (let row = 0; row < rows.length; row++) {
-        const cols = rows[row];
-        for (let col = 0; col < cols && n <= count; col++) {
-          const x = ox + (col - (cols - 1) / 2) * 12;
-          const y = oy + row * 11;
-          if (!clearPolySpot(verts, pockets, x, y, BALL_R, spots, 0.2)) return null;
-          spots.push({ n, x, y, r: BALL_R });
-          n += 1;
-        }
-      }
-      return spots;
-    };
-    let rack = rackAt(cx + 24, cy + 22);
-    if (!rack) {
-      let fallback = null;
-      for (let rad = 2; rad <= 90; rad += 2) {
-        for (let a = 0; a < 24; a++) {
-          const ang = (a / 24) * Math.PI * 2;
-          const candidate = rackAt(cx + 24 + Math.cos(ang) * rad, cy + 22 + Math.sin(ang) * rad);
-          if (!candidate) continue;
-          if (!fallback) fallback = candidate;
-          // Keep the opening rack below the center pocket so the first shot stays clear of it.
-          if (candidate[0].y >= cy + 16 && candidate[0].y <= cy + 28 && (!rack || Math.abs(candidate[0].y - (cy + 22)) < Math.abs(rack[0].y - (cy + 22)))) {
-            rack = candidate;
-          }
-        }
-      }
-      if (!rack) rack = fallback;
-    }
-    const balls = [];
-    if (rack) {
-      for (const spot of rack) balls.push({ n: spot.n, x: spot.x, y: spot.y });
-    } else {
-      let n = 1;
-      for (let row = 0; row < rows.length; row++) {
-        const cols = rows[row];
-        for (let col = 0; col < cols && n <= count; col++) {
-          const occupied = balls.map((b) => ({ x: b.x, y: b.y, r: BALL_R }));
-          const spot = findPolySpot(
-            verts,
-            pockets,
-            cx + 24 + (col - (cols - 1) / 2) * 12,
-            cy + 22 + row * 11,
-            BALL_R,
-            occupied
-          );
-          balls.push({ n, x: spot.x, y: spot.y });
-          n += 1;
-        }
-      }
-    }
-    const occupied = balls.map((b) => ({ x: b.x, y: b.y, r: BALL_R }));
-    const openingSafe = (spot) => {
-      const target = balls[0];
-      if (!target) return true;
-      const dx = target.x - spot.x;
-      const dy = target.y - spot.y;
-      const len = Math.hypot(dx, dy) || 1;
-      if (spot.x > target.x - 24) return false;
-      if (spot.y < target.y + 4 || spot.y > target.y + 12) return false;
-      const ux = dx / len;
-      const uy = dy / len;
-      for (let t = 0; t <= len + 48; t += 1.5) {
-        const x = spot.x + ux * t;
-        const y = spot.y + uy * t;
-        for (const p of pockets) {
-          if (Math.hypot(p.x - x, p.y - y) < p.r + 8) return false;
-        }
-      }
-      return true;
-    };
-    let cue = null;
-    const cueTries = [{ x: balls[0] ? balls[0].x - 54 : cx - 36, y: balls[0] ? balls[0].y + 8 : cy + 30 }];
-    for (let rad = 2; rad <= 90; rad += 2) {
-      for (let a = 0; a < 24; a++) {
-        const ang = (a / 24) * Math.PI * 2;
-        cueTries.push({
-          x: cueTries[0].x + Math.cos(ang) * rad,
-          y: cueTries[0].y + Math.sin(ang) * rad,
-        });
-      }
-    }
-    for (const spot of cueTries) {
-      if (!clearPolySpot(verts, pockets, spot.x, spot.y, BALL_R, occupied)) continue;
-      if (!openingSafe(spot)) continue;
-      cue = spot;
-      break;
-    }
-    if (!cue) cue = findPolySpot(verts, pockets, cx - 36, cy + 28, BALL_R, occupied);
-    return {
-      id,
-      name,
-      kind: "poly",
-      cue,
-      balls,
-      pockets,
-      maskData: mask,
-      ballRadius: BALL_R,
-      sides: spec.sides,
-      verts,
-    };
   }
 
   function makeBall(n, x, y, r) {
@@ -556,107 +299,6 @@
         }
       }
     }
-  }
-
-  function renderTableImage() {
-    const off = document.createElement("canvas");
-    off.width = NES_W;
-    off.height = NES_H;
-    const octx = off.getContext("2d");
-    const img = octx.createImageData(NES_W, NES_H);
-    for (let i = 0; i < state.mask.length; i++) {
-      const v = state.mask[i];
-      const o = i * 4;
-      if (v === 0) {
-        img.data[o] = 56;
-        img.data[o + 1] = 105;
-        img.data[o + 2] = 0;
-        img.data[o + 3] = 255;
-      } else if (v === 1) {
-        img.data[o] = 124;
-        img.data[o + 1] = 130;
-        img.data[o + 2] = 120;
-        img.data[o + 3] = 255;
-      } else if (v === 2) {
-        img.data[o] = 8;
-        img.data[o + 1] = 8;
-        img.data[o + 2] = 12;
-        img.data[o + 3] = 255;
-      } else {
-        img.data[o + 3] = 0;
-      }
-    }
-    octx.putImageData(img, 0, 0);
-    state.tableImage = off;
-    state.smoothTable = false;
-  }
-
-  function offsetConvex(verts, dist) {
-    const lines = verts.map((a, i) => {
-      const b = verts[(i + 1) % verts.length];
-      let nx = b.y - a.y;
-      let ny = a.x - b.x;
-      const len = Math.hypot(nx, ny) || 1;
-      nx /= len;
-      ny /= len;
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      // Pick the side that leaves the polygon, including concave notch edges.
-      if (pointInPoly(mx + nx * 0.8, my + ny * 0.8, verts)) {
-        nx = -nx;
-        ny = -ny;
-      }
-      return {
-        x: a.x + nx * dist,
-        y: a.y + ny * dist,
-        dx: b.x - a.x,
-        dy: b.y - a.y,
-      };
-    });
-    return lines.map((line, i) => {
-      const prev = lines[(i + lines.length - 1) % lines.length];
-      const den = prev.dx * line.dy - prev.dy * line.dx;
-      if (Math.abs(den) < 1e-8) return { x: line.x, y: line.y };
-      const t = ((line.x - prev.x) * line.dy - (line.y - prev.y) * line.dx) / den;
-      return { x: prev.x + prev.dx * t, y: prev.y + prev.dy * t };
-    });
-  }
-
-  function renderPolygonImage(table) {
-    const off = document.createElement("canvas");
-    off.width = NES_W * SCALE;
-    off.height = NES_H * SCALE;
-    const octx = off.getContext("2d");
-    octx.clearRect(0, 0, off.width, off.height);
-
-    const drawPoly = (verts) => {
-      octx.beginPath();
-      for (let i = 0; i < verts.length; i++) {
-        const x = verts[i].x * SCALE;
-        const y = verts[i].y * SCALE;
-        if (i === 0) octx.moveTo(x, y);
-        else octx.lineTo(x, y);
-      }
-      octx.closePath();
-    };
-    drawPoly(offsetConvex(table.verts, 8.5));
-    octx.fillStyle = "#7c8278";
-    octx.fill();
-    drawPoly(offsetConvex(table.verts, -7.2));
-    octx.fillStyle = "#386900";
-    octx.fill();
-    for (const p of table.pockets) {
-      octx.beginPath();
-      octx.arc(p.x * SCALE, p.y * SCALE, (p.r + 1.6) * SCALE, 0, Math.PI * 2);
-      octx.fillStyle = "#d6d8e0";
-      octx.fill();
-      octx.beginPath();
-      octx.arc(p.x * SCALE, p.y * SCALE, p.r * SCALE, 0, Math.PI * 2);
-      octx.fillStyle = "#08080c";
-      octx.fill();
-    }
-    state.tableImage = off;
-    state.smoothTable = true;
   }
 
   function livingObjects() {
@@ -842,20 +484,8 @@
       targetCtx.imageSmoothingEnabled = true;
       targetCtx.drawImage(state.moonBg, -ox * scale, -oy * scale, NES_W * scale, NES_H * scale);
     }
-    targetCtx.imageSmoothingEnabled = !!state.smoothTable;
+    targetCtx.imageSmoothingEnabled = true;
     targetCtx.drawImage(state.tableImage, -ox * scale, -oy * scale, NES_W * scale, NES_H * scale);
-
-    if (!state.smoothTable) {
-      for (const p of state.pockets) {
-        targetCtx.beginPath();
-        targetCtx.arc((p.x - ox) * scale, (p.y - oy) * scale, p.r * scale, 0, Math.PI * 2);
-        targetCtx.fillStyle = "#050508";
-        targetCtx.fill();
-        targetCtx.strokeStyle = "rgba(230,230,240,0.55)";
-        targetCtx.lineWidth = Math.max(1.2, 2 * (scale / SCALE));
-        targetCtx.stroke();
-      }
-    }
 
     if (state.phase === "aim" && cueBall().alive && !state.ballInHand) {
       const cue = cueBall();
@@ -1048,6 +678,13 @@
     return null;
   }
 
+  function pocketRim(x, y) {
+    for (const pocket of state.pockets) {
+      if (Math.hypot(x - pocket.x, y - pocket.y) <= pocket.r + 1.7) return true;
+    }
+    return false;
+  }
+
   function railId(nx, ny) {
     if (Math.abs(nx) > Math.abs(ny)) return nx > 0 ? "left" : "right";
     return ny > 0 ? "top" : "bottom";
@@ -1064,17 +701,21 @@
     let ny = 0;
     let hits = 0;
     let closest = Infinity;
-    const span = reach + 1;
-    const x0 = Math.floor(ball.x - span);
-    const y0 = Math.floor(ball.y - span);
-    const x1 = Math.ceil(ball.x + span);
-    const y1 = Math.ceil(ball.y + span);
+    const scale = state.maskScale || 1;
+    const span = (reach + 1) * scale;
+    const x0 = Math.max(0, Math.floor(ball.x * scale - span));
+    const y0 = Math.max(0, Math.floor(ball.y * scale - span));
+    const x1 = Math.min(state.maskW - 1, Math.ceil(ball.x * scale + span));
+    const y1 = Math.min(state.maskH - 1, Math.ceil(ball.y * scale + span));
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        const m = maskAt(x + 0.5, y + 0.5);
+        const m = state.mask[y * state.maskW + x];
         if (m !== 1 && m !== 3) continue;
-        const dx = ball.x - (x + 0.5);
-        const dy = ball.y - (y + 0.5);
+        const px = (x + 0.5) / scale;
+        const py = (y + 0.5) / scale;
+        if (pocketRim(px, py)) continue;
+        const dx = ball.x - px;
+        const dy = ball.y - py;
         const dist = Math.hypot(dx, dy);
         if (dist < closest) closest = dist;
         if (dist < reach && dist > 0.0001) {
@@ -1267,7 +908,6 @@
     const shot = state.shot;
     state.shot = null;
     shot.railsOnBreak = shot.railedBalls.length;
-    shot.lowestAtStart = shot.lowestAtStart;
 
     if (state.rules === "lunar") {
       const remaining = livingObjects().length;
@@ -1416,20 +1056,19 @@
     state.fouls = [0, 0];
     state.needCuePick = false;
     state.kitchenOnly = false;
-    state.pockets = table.pockets.map((p) => ({ ...p }));
-    if (table.kind === "poly" || table.kind === "standard") state.mask = table.maskData.slice();
-    else state.mask = await loadMask("assets/" + table.mask + "?v=74");
+    const decoded = await LunarSvg.decode(svgUrl(table) + "?v=78", {
+      scale: state.decodeScale,
+      seeds: [table.cue, ...table.balls],
+      pocketScale: table.kind === "standard" && state.big ? 1.5 : 1,
+    });
     if (loadId !== tableLoad) return;
+    state.mask = decoded.mask;
+    state.maskW = decoded.width;
+    state.maskH = decoded.height;
+    state.maskScale = decoded.scale;
+    state.pockets = decoded.pockets.length ? decoded.pockets : table.pockets.map((p) => ({ ...p }));
     clearStartDisks(table);
-    if (table.kind === "poly") renderPolygonImage(table);
-    else if (table.kind === "standard") {
-      state.tableImage = LunarStandard.render(table);
-      state.smoothTable = true;
-    } else if (table.view) {
-      state.tableImage = await loadImage("assets/" + table.view + "?v=74");
-      if (loadId !== tableLoad) return;
-      state.smoothTable = true;
-    } else renderTableImage();
+    state.tableImage = decoded.view;
     document.querySelectorAll(".rule-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.rules === state.rules);
     });
@@ -1688,10 +1327,11 @@
   }
 
   async function boot() {
-    state.moonBg = await loadImage("assets/moon-bg.jpg?v=74");
-    const res = await fetch("assets/levels.json?v=74");
+    state.decodeScale = chooseDecodeScale();
+    state.moonBg = await loadImage("assets/moon-bg.jpg?v=78");
+    const res = await fetch("assets/levels.json?v=78");
     state.levels = await res.json();
-    const extraRes = await fetch("assets/extras.json?v=74");
+    const extraRes = await fetch("assets/extras.json?v=78");
     const extraData = await extraRes.json();
     state.extras = {};
     for (const table of extraData.tables) state.extras[table.id] = table;

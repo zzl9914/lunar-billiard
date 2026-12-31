@@ -81,50 +81,6 @@
     };
   }
 
-  function paintStandardMask(spec) {
-    const mask = new Uint8Array(NES_W * NES_H);
-    mask.fill(3);
-    const { left, top, right, bottom, rail } = spec;
-    for (let y = 0; y < NES_H; y++) {
-      for (let x = 0; x < NES_W; x++) {
-        const px = x + 0.5;
-        const py = y + 0.5;
-        const insideOuter =
-          px >= left - rail && px <= right + rail && py >= top - rail && py <= bottom + rail;
-        if (!insideOuter) continue;
-        const insideFelt = px >= left && px <= right && py >= top && py <= bottom;
-        mask[y * NES_W + x] = insideFelt ? 0 : 1;
-      }
-    }
-    for (const p of spec.pockets) {
-      if (!p.mouth) continue;
-      for (let y = 0; y < NES_H; y++) {
-        for (let x = 0; x < NES_W; x++) {
-          const px = x + 0.5;
-          const py = y + 0.5;
-          const dx = px - p.mouthX;
-          const dy = py - p.mouthY;
-          const along = dx * p.ox + dy * p.oy;
-          const perp = Math.abs(dx * -p.oy + dy * p.ox);
-          if (along >= -8 && along <= p.neck && perp <= (p.cutHalf || p.half)) {
-            const i = y * NES_W + x;
-            if (mask[i] === 1 || mask[i] === 3) mask[i] = 0;
-          }
-        }
-      }
-      const r = p.r;
-      for (let y = Math.floor(p.y - r - 1); y <= Math.ceil(p.y + r + 1); y++) {
-        for (let x = Math.floor(p.x - r - 1); x <= Math.ceil(p.x + r + 1); x++) {
-          if (x < 0 || y < 0 || x >= NES_W || y >= NES_H) continue;
-          const dx = x + 0.5 - p.x;
-          const dy = y + 0.5 - p.y;
-          if (dx * dx + dy * dy <= r * r) mask[y * NES_W + x] = 2;
-        }
-      }
-    }
-    return mask;
-  }
-
   function sixMouthPockets(box, cornerMouth, sideMouth, cornerR, sideR, neck, scale) {
     const corner = Math.SQRT1_2;
     return [
@@ -134,51 +90,6 @@
       makeMouthPocket(box.left, box.bottom, -corner, corner, cornerMouth, cornerR, neck, scale),
       makeMouthPocket(box.midX, box.bottom, 0, 1, sideMouth, sideR, neck, scale),
       makeMouthPocket(box.right, box.bottom, corner, corner, cornerMouth, cornerR, neck, scale),
-    ];
-  }
-
-  function paintRectTable(spec) {
-    const mask = new Uint8Array(NES_W * NES_H);
-    mask.fill(3);
-    const left = spec.left;
-    const top = spec.top;
-    const right = spec.right;
-    const bottom = spec.bottom;
-    const rail = spec.rail;
-    for (let y = 0; y < NES_H; y++) {
-      for (let x = 0; x < NES_W; x++) {
-        const px = x + 0.5;
-        const py = y + 0.5;
-        const insideOuter =
-          px >= left - rail && px <= right + rail && py >= top - rail && py <= bottom + rail;
-        if (!insideOuter) continue;
-        const insideFelt = px >= left && px <= right && py >= top && py <= bottom;
-        mask[y * NES_W + x] = insideFelt ? 0 : 1;
-      }
-    }
-    for (const p of spec.pockets) {
-      const r = p.r + (spec.pocketPad == null ? 1.6 : spec.pocketPad);
-      for (let y = Math.floor(p.y - r); y <= Math.ceil(p.y + r); y++) {
-        for (let x = Math.floor(p.x - r); x <= Math.ceil(p.x + r); x++) {
-          if (x < 0 || y < 0 || x >= NES_W || y >= NES_H) continue;
-          const dx = x + 0.5 - p.x;
-          const dy = y + 0.5 - p.y;
-          if (dx * dx + dy * dy <= r * r) mask[y * NES_W + x] = 2;
-        }
-      }
-    }
-    return mask;
-  }
-
-  function rectPockets(left, top, right, bottom, radius) {
-    const mx = (left + right) / 2;
-    return [
-      { x: left, y: top, r: radius },
-      { x: mx, y: top - 1.2, r: radius },
-      { x: right, y: top, r: radius },
-      { x: left, y: bottom, r: radius },
-      { x: mx, y: bottom + 1.2, r: radius },
-      { x: right, y: bottom, r: radius },
     ];
   }
 
@@ -217,7 +128,6 @@
       { n: 6, x: pinkX, y: box.midY, kind: "color", value: 6 },
       { n: 7, x: box.right - 324 * unit, y: box.midY, kind: "color", value: 7 },
     ];
-    const spec = { ...box, pockets };
     return {
       id: "snooker",
       name: "斯诺克球台",
@@ -226,15 +136,10 @@
       cue: { x: baulkX - d * 0.45, y: box.midY + d * 0.35 },
       balls: rack.concat(colors),
       pockets,
-      maskData: paintStandardMask(spec),
       ballRadius: r,
-      baulkX,
       kitchen: { x0: box.left, x1: baulkX, y0: box.top, y1: box.bottom },
       d: { x: baulkX, y: box.midY, r: d },
       spots: Object.fromEntries(colors.map((c) => [c.n, { x: c.x, y: c.y }])),
-      rails: box,
-      markings: "snooker",
-      pocketScale: scale,
     };
   }
 
@@ -265,7 +170,6 @@
       const numbers = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
       balls = rackTriangle(footX, box.midY, 5, r, numbers);
     }
-    const spec = { ...box, pockets };
     return {
       id: kind,
       name: kind === "nine" ? "美式九球球台" : "美式八球球台",
@@ -274,14 +178,8 @@
       cue: { x: headX, y: box.midY },
       balls,
       pockets,
-      maskData: paintStandardMask(spec),
       ballRadius: r,
       kitchen: { x0: box.left, x1: headX, y0: box.top, y1: box.bottom },
-      headX,
-      footX,
-      rails: box,
-      markings: "pool",
-      pocketScale: scale,
     };
   }
 
@@ -294,7 +192,6 @@
     const headX = box.left + PLAY_L * 0.25;
     const footX = box.left + PLAY_L * 0.75;
     const balls = rackTriangle(footX, box.midY, 5, r, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-    const spec = { ...box, pockets };
     return {
       id: "russian",
       name: "俄式金字塔球台",
@@ -303,14 +200,8 @@
       cue: { x: headX, y: box.midY },
       balls,
       pockets,
-      maskData: paintStandardMask(spec),
       ballRadius: r,
       kitchen: { x0: box.left, x1: headX, y0: box.top, y1: box.bottom },
-      headX,
-      footX,
-      rails: box,
-      markings: "russian",
-      pocketScale: scale,
     };
   }
 
@@ -329,78 +220,8 @@
         { n: 2, x: box.midX, y: box.midY },
       ],
       pockets: [],
-      maskData: paintStandardMask({ ...box, pockets: [] }),
       ballRadius: r,
-      rails: box,
-      markings: "carom",
-      carom: true,
-      pocketScale: 1,
     };
-  }
-
-  function render(table) {
-    const scale = 3;
-    const canvas = document.createElement("canvas");
-    canvas.width = NES_W * scale;
-    canvas.height = NES_H * scale;
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const box = table.rails;
-    const rail = box.rail || RAIL;
-    ctx.fillStyle = "#7c8278";
-    ctx.fillRect((box.left - rail) * scale, (box.top - rail) * scale, (PLAY_L + rail * 2) * scale, (PLAY_W + rail * 2) * scale);
-    ctx.fillStyle = "#386900";
-    ctx.fillRect(box.left * scale, box.top * scale, PLAY_L * scale, PLAY_W * scale);
-    ctx.strokeStyle = "rgba(255,255,255,0.55)";
-    ctx.lineWidth = 1.2;
-    if (table.markings === "snooker") {
-      ctx.beginPath();
-      ctx.moveTo(table.baulkX * scale, box.top * scale);
-      ctx.lineTo(table.baulkX * scale, box.bottom * scale);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(table.d.x * scale, table.d.y * scale, table.d.r * scale, Math.PI / 2, (Math.PI * 3) / 2);
-      ctx.stroke();
-    } else if (table.markings === "pool" || table.markings === "russian") {
-      ctx.beginPath();
-      ctx.moveTo(table.headX * scale, box.top * scale);
-      ctx.lineTo(table.headX * scale, box.bottom * scale);
-      ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,0.7)";
-      ctx.beginPath();
-      ctx.arc(table.footX * scale, box.midY * scale, 1.4 * scale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#f4f1ea";
-    for (let i = 1; i <= 7; i++) {
-      const x = box.left + (PLAY_L * i) / 8;
-      ctx.fillRect(x * scale - 1.2, (box.top - rail * 0.55) * scale, 2.4, 2.4);
-      ctx.fillRect(x * scale - 1.2, (box.bottom + rail * 0.35) * scale, 2.4, 2.4);
-    }
-    for (let i = 1; i <= 3; i++) {
-      const y = box.top + (PLAY_W * i) / 4;
-      ctx.fillRect((box.left - rail * 0.55) * scale, y * scale - 1.2, 2.4, 2.4);
-      ctx.fillRect((box.right + rail * 0.35) * scale, y * scale - 1.2, 2.4, 2.4);
-    }
-    for (const p of table.pockets) {
-      if (p.mouth) {
-        ctx.strokeStyle = "#386900";
-        ctx.lineWidth = p.half * 2 * scale;
-        ctx.beginPath();
-        ctx.moveTo(p.mouthX * scale, p.mouthY * scale);
-        ctx.lineTo(p.x * scale, p.y * scale);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(p.x * scale, p.y * scale, (p.r + 1.1) * scale, 0, Math.PI * 2);
-      ctx.fillStyle = "#d6d8e0";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(p.x * scale, p.y * scale, p.r * scale, 0, Math.PI * 2);
-      ctx.fillStyle = "#08080c";
-      ctx.fill();
-    }
-    return canvas;
   }
 
   function build(id, options) {
@@ -440,6 +261,10 @@
     if (n >= 1 && n <= 7) return "solid";
     if (n >= 9 && n <= 15) return "stripe";
     return null;
+  }
+
+  function groupCleared(balls, group) {
+    return balls.every((b) => !b.alive || b.n === 0 || b.n === 8 || groupOf(b.n) !== group);
   }
 
   function resolve(state, shot) {
@@ -554,7 +379,7 @@
       let foul = cuePotted || !first || !railOk || shot.leftTable;
       if (!state.breakShot && state.groups[state.player] && first) {
         const group = state.groups[state.player];
-        const cleared = state.balls.every((b) => !b.alive || b.n === 0 || b.n === 8 || groupOf(b.n) !== group);
+        const cleared = groupCleared(state.balls, group);
         if (!cleared && groupOf(first.n) !== group) foul = true;
         if (cleared && first.n !== 8) foul = true;
       }
@@ -564,7 +389,7 @@
       const eight = potted.find((b) => b.n === 8);
       if (eight) {
         const group = state.groups[state.player];
-        const cleared = group && state.balls.every((b) => !b.alive || b.n === 0 || b.n === 8 || groupOf(b.n) !== group);
+        const cleared = group && groupCleared(state.balls, group);
         const calledOk = called && shot.eightPocket === called;
         if (!foul && cleared && calledOk && !state.breakShot) {
           result.winner = state.player;
@@ -653,37 +478,12 @@
     return result;
   }
 
-  function afterResolve(state, result) {
-    if (state.rules === "snooker" && result && !result.foul) {
-      const reds = redsLeft(state.balls);
-      if (reds > 0) {
-        state.snookerPhase = state.snookerPhase === "red" && result.scoreAdd > 0 ? "color" : "red";
-        if (result.scoreAdd > 0 && state.snookerPhase === "color") state.snookerPhase = "color";
-        if (!result.continueTurn) state.snookerPhase = "red";
-        if (result.continueTurn && result.scoreAdd > 0 && state.lastSnookerOn === "red") state.snookerPhase = "color";
-        if (result.continueTurn && state.lastSnookerOn === "color") state.snookerPhase = "red";
-      } else if (state.snookerPhase !== "clear") {
-        state.snookerPhase = "clear";
-        state.snookerClear = 2;
-      } else if (result.scoreAdd > 0) {
-        state.snookerClear += 1;
-      }
-    }
-    if (state.rules === "snooker" && result && result.foul) {
-      state.snookerPhase = redsLeft(state.balls) > 0 ? "red" : "clear";
-      if (state.snookerPhase === "clear" && !state.snookerClear) state.snookerClear = 2;
-    }
-  }
-
   root.LunarStandard = {
     RULES,
     build,
-    render,
     resolve,
-    afterResolve,
     lowestBall,
     redsLeft,
     snookerBallOn,
-    groupOf,
   };
 })(typeof window !== "undefined" ? window : globalThis);
