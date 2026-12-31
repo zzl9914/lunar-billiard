@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
-title Lunar Biliard
+title Lunar Billiard
 chcp 936 >nul
 
 set "PY="
@@ -35,13 +35,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo 正在启动 Lunar Biliard
+echo 正在启动 Lunar Billiard
 echo 地址：http://127.0.0.1:%PORT%/
 echo 关闭本窗口即可停止游戏。
 echo.
 
 start "" cmd /c "ping -n 2 127.0.0.1 >nul & start http://127.0.0.1:%PORT%/"
-%PY% -m http.server %PORT%
+%PY% -m http.server %PORT% --bind 127.0.0.1
 if errorlevel 1 (
   echo 启动失败。
   pause

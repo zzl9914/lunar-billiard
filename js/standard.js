@@ -4,37 +4,25 @@
 
   const RULES = {
     lunar: {
-      id: "lunar",
-      name: "复刻规则",
       text: "打进任意目标球可继续击球。空杆、未碰到球或白球落袋，换对方击球。按球号计分。",
     },
     snooker: {
-      id: "snooker",
-      name: "斯诺克",
       table: "snooker",
-      text: "15 红加 6 彩。先打红球，再任选彩球；彩球进袋后复位。红球打完后按黄、绿、棕、蓝、粉、黑清台。犯规最少罚 4 分，给对方加分。",
+      text: "15 红加 6 彩。先打红球，再任选彩球；彩球进袋后复位。最后一颗红球之后仍可任选一颗彩球；红球打完后按黄、绿、棕、蓝、粉、黑清台。犯规最少罚 4 分，给对方加分。清完黑球后分高者获胜，平分则重置黑球决胜。",
     },
     eight: {
-      id: "eight",
-      name: "美式八球",
       table: "eight",
-      text: "开球后先分全色 1–7 和花色 9–15。必须先碰到己方球，且碰撞后要有球进袋或碰到库边。清完己方球后打进 8 号获胜。犯规后对方自由球。击球前要点袋。",
+      text: "开球后先分全色 1–7 和花色 9–15。必须先碰到己方球，且碰撞后要有球进袋或碰到库边。清完己方球后打进 8 号获胜。犯规后对方自由球。击球前要点袋。开球时 8 号落袋只复位，不判胜负。",
     },
     nine: {
-      id: "nine",
-      name: "美式九球",
       table: "nine",
       text: "必须先碰到台面上号码最小的球。碰撞后要有球进袋或碰到库边。合法打进 9 号即获胜。犯规后对方自由球。连续三次犯规判负。",
     },
     russian: {
-      id: "russian",
-      name: "俄式金字塔",
       table: "russian",
       text: "自由金字塔。开球后每杆可任选一颗球当母球。经过撞击后，目标球或母球落袋都得分。犯规时对方得 1 分，并拿走一颗球。先到 8 分获胜。标准俄式台的袋口很窄，只比球略宽。",
     },
     carom: {
-      id: "carom",
-      name: "三库开伦",
       table: "carom",
       text: "无袋球台，三颗球。母球须碰到另外两颗球，并在碰到第二颗目标球之前至少碰库三次，得 1 分。得分后继续击球。先到 15 分获胜。",
     },
@@ -144,9 +132,11 @@
     const headX = box.left + PLAY_L * 0.25;
     const footX = box.left + PLAY_L * 0.75;
     let balls;
+    let footSpot;
     if (kind === "nine") {
       const gap = r * 2.05;
       const dx = gap * Math.sqrt(3) * 0.5;
+      footSpot = { x: footX - dx * 2, y: box.midY };
       balls = [
         { n: 1, x: footX - dx * 2, y: box.midY },
         { n: 2, x: footX - dx, y: box.midY - gap * 0.5 },
@@ -160,8 +150,12 @@
       ];
     } else {
       const numbers = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+      footSpot = { x: footX, y: box.midY };
       balls = rackTriangle(footX, box.midY, 5, r, numbers);
     }
+    // Balls re-spotted after a foul (or the 8 after a break) go to the foot
+    // spot, never to the default cue position.
+    const spots = Object.fromEntries(balls.map((b) => [b.n, { x: footSpot.x, y: footSpot.y }]));
     return {
       id: kind,
       name: kind === "nine" ? "美式九球球台" : "美式八球球台",
@@ -172,6 +166,7 @@
       pockets,
       ballRadius: r,
       kitchen: { x0: box.left, x1: headX, y0: box.top, y1: box.bottom },
+      spots,
     };
   }
 
@@ -238,9 +233,45 @@
     return balls.filter((b) => b.alive && b.n >= 101).length;
   }
 
+  // snookerPhase: "red" | "color" | "clear" | "over".
+  // "color" covers both the colour after a red and the free colour owed after
+  // the final red; "clear" means the colours are taken in ascending order
+  // starting at snookerClear (2 yellow ... 7 black).
   function snookerBallOn(state) {
-    if (redsLeft(state.balls) > 0) return state.snookerPhase === "color" ? "color" : "red";
-    return state.snookerClear;
+    if (state.snookerPhase === "over") return "over";
+    if (state.snookerPhase === "clear") return state.snookerClear;
+    if (state.snookerPhase === "color") return "color";
+    return "red";
+  }
+
+  // Transitions for snookerPhase after a shot. Kept next to snookerBallOn so
+  // the whole "ball on" state machine lives in one file.
+  function advanceSnooker(state, result) {
+    if (result.winner != null) {
+      state.snookerPhase = "over";
+      return;
+    }
+    const reds = redsLeft(state.balls);
+    if (result.foul || !result.continueTurn) {
+      // Fouls during the clearance keep the same colour on (potted colours
+      // are re-spotted); otherwise the next player faces red, or a free colour
+      // once the last red is gone.
+      if (state.snookerPhase === "clear") return;
+      state.snookerPhase = reds > 0 ? "red" : "color";
+      return;
+    }
+    if (state.snookerPhase === "clear") {
+      if (result.scoreAdd > 0 && state.snookerClear < 7) state.snookerClear += 1;
+      return;
+    }
+    if (state.snookerPhase === "red") {
+      state.snookerPhase = "color";
+      return;
+    }
+    // A colour was potted legally: back to reds, or into the clearance after
+    // the colour that follows the final red.
+    state.snookerPhase = reds > 0 ? "red" : "clear";
+    if (reds === 0) state.snookerClear = 2;
   }
 
   function snookerValue(n) {
@@ -257,6 +288,10 @@
 
   function groupCleared(balls, group) {
     return balls.every((b) => !b.alive || b.n === 0 || b.n === 8 || groupOf(b.n) !== group);
+  }
+
+  function railOk(shot) {
+    return shot.potted.length > 0 || shot.railAfterContact;
   }
 
   function resolve(state, shot) {
@@ -278,7 +313,10 @@
       oppAdd: 0,
       respot: [],
       removePenalty: false,
-      pickCue: false,
+      // Optional state patches returned instead of mutating `state`, so the
+      // caller owns all writes and resolve() stays testable.
+      groups: null,
+      fouls: null,
     };
 
     if (rules === "carom") {
@@ -299,7 +337,8 @@
     }
 
     if (rules === "russian") {
-      const anyContact = !!first;
+      // A ball driven off the table is a foul, not a pot.
+      const anyContact = !!first && !shot.leftTable;
       if (!anyContact) {
         result.foul = true;
         result.oppAdd = 1;
@@ -309,12 +348,10 @@
       } else if (potted.length || cuePotted) {
         result.scoreAdd = potted.length + (cuePotted ? 1 : 0);
         result.continueTurn = true;
-        result.pickCue = true;
         result.message = cuePotted
           ? "母球落袋，得 " + (potted.length + 1) + " 分"
           : "打进 " + potted.length + " 颗，得 " + potted.length + " 分";
       } else {
-        result.pickCue = true;
         result.message = "未进球，换对方并另选母球";
       }
       const myScore = state.scores[state.player] + result.scoreAdd;
@@ -332,18 +369,19 @@
     if (rules === "nine") {
       const lowest = shot.lowestAtStart;
       const legalFirst = first && lowest && first.n === lowest.n;
-      const railOk = shot.potted.length > 0 || shot.railAfterContact;
-      if (!legalFirst || cuePotted || !railOk || shot.leftTable) {
+      if (!legalFirst || cuePotted || !railOk(shot) || shot.leftTable) {
         result.foul = true;
         result.ballInHand = true;
         result.message = "犯规，对方自由球";
-        state.fouls[state.player] += 1;
-        if (state.fouls[state.player] >= 3) {
+        result.fouls = state.fouls.slice();
+        result.fouls[state.player] += 1;
+        if (result.fouls[state.player] >= 3) {
           result.winner = 1 - state.player;
           result.message = "连续三次犯规，球员 " + (2 - state.player) + " 获胜";
         }
       } else {
-        state.fouls[state.player] = 0;
+        result.fouls = state.fouls.slice();
+        result.fouls[state.player] = 0;
         const nineDown = potted.some((b) => b.n === 9);
         if (nineDown) {
           result.winner = state.player;
@@ -367,8 +405,7 @@
 
     if (rules === "eight") {
       const called = state.calledPocket;
-      const railOk = shot.potted.length > 0 || shot.railAfterContact;
-      let foul = cuePotted || !first || !railOk || shot.leftTable;
+      let foul = cuePotted || !first || !railOk(shot) || shot.leftTable;
       if (!state.breakShot && state.groups[state.player] && first) {
         const group = state.groups[state.player];
         const cleared = groupCleared(state.balls, group);
@@ -379,11 +416,14 @@
         foul = cuePotted || shot.railsOnBreak < 4 && shot.potted.length === 0;
       }
       const eight = potted.find((b) => b.n === 8);
-      if (eight) {
+      if (eight && state.breakShot) {
+        // 8 on the break is re-spotted rather than deciding the rack.
+        result.respot.push(eight);
+      } else if (eight) {
         const group = state.groups[state.player];
         const cleared = group && groupCleared(state.balls, group);
         const calledOk = called && shot.eightPocket === called;
-        if (!foul && cleared && calledOk && !state.breakShot) {
+        if (!foul && cleared && calledOk) {
           result.winner = state.player;
           result.message = "打进 8 号，球员 " + (state.player + 1) + " 获胜";
           return result;
@@ -397,14 +437,19 @@
         result.ballInHand = true;
         result.message = state.breakShot && !cuePotted ? "开球犯规，对方自由球" : "犯规，对方自由球";
       } else {
-        if (!state.groups[0] && !state.breakShot) {
-          const chosen = potted.find((b) => groupOf(b.n));
+        const pottedObjects = potted.filter((b) => b.n !== 8);
+        let groups = state.groups;
+        if (!groups[0] && !state.breakShot) {
+          const chosen = pottedObjects.find((b) => groupOf(b.n));
           if (chosen) {
-            state.groups[state.player] = groupOf(chosen.n);
-            state.groups[1 - state.player] = groupOf(chosen.n) === "solid" ? "stripe" : "solid";
+            const g = groupOf(chosen.n);
+            groups = [null, null];
+            groups[state.player] = g;
+            groups[1 - state.player] = g === "solid" ? "stripe" : "solid";
+            result.groups = groups.slice();
           }
         }
-        const mine = potted.filter((b) => !state.groups[state.player] || groupOf(b.n) === state.groups[state.player]);
+        const mine = pottedObjects.filter((b) => !groups[state.player] || groupOf(b.n) === groups[state.player]);
         if (mine.length) {
           result.continueTurn = true;
           result.scoreAdd = mine.length;
@@ -460,6 +505,22 @@
         result.message = "得分 " + scored + "，继续击球";
         if (on === "color") {
           for (const ball of potted) if (ball.n >= 2 && ball.n <= 7) result.respot.push(ball);
+        } else if (on === 7) {
+          // Black ends the frame unless the scores are level; then it is
+          // re-spotted and the next pot decides it.
+          const mine = state.scores[state.player] + scored;
+          const theirs = state.scores[1 - state.player];
+          const black = potted.find((b) => b.n === 7);
+          if (mine > theirs) {
+            result.winner = state.player;
+            result.message = "斯诺克，球员 " + (state.player + 1) + " 获胜 " + mine + ":" + theirs;
+          } else if (theirs > mine) {
+            result.winner = 1 - state.player;
+            result.message = "斯诺克，球员 " + (2 - state.player) + " 获胜 " + theirs + ":" + mine;
+          } else if (black) {
+            result.respot.push(black);
+            result.message = "平分 " + mine + ":" + theirs + "，重置黑球决胜";
+          }
         }
       } else {
         result.message = "未得分，换对方击球";
@@ -477,6 +538,7 @@
     lowestBall,
     redsLeft,
     snookerBallOn,
+    advanceSnooker,
     pocketScale,
   };
 })(typeof window !== "undefined" ? window : globalThis);

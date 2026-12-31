@@ -1,6 +1,6 @@
 # 新关卡绘制指南（SVG 描摹协议）
 
-本目录的 83 份 SVG 是球台的**唯一数据源**。`js/svg-decode.js` 在运行时把它们解码成碰撞掩码（mask）与渲染图（view canvas），`js/game.js` 再据此建球、判袋、判库。它们不是给浏览器直接观赏的插画，而是**颜色编码的矢量描摹**；`assets/levels.json` 与 `assets/extras.json` 已在大修时移除。
+本目录的 83 份 SVG 是球台的**唯一数据源**。`js/svg-decode.js` 在运行时把它们解码成碰撞掩码（mask）与渲染图（view canvas），`js/flow.js` 再据此建球、判袋、判库，`js/game.js` 负责编排与输入。它们不是给浏览器直接观赏的插画，而是**颜色编码的矢量描摹**；`assets/levels.json` 与 `assets/extras.json` 已在大修时移除。
 
 | 类别 | 文件名 | 数量 | 球与规则来自 |
 |---|---|---|---|
@@ -41,7 +41,7 @@
 
 - **恰好 1 个母球圆**（`fill="#00ff00"`）。
 - 其余每个目标球必须带 `data-n="正整数"`，同一台内不重复。球号决定颜色（`BALL_COLORS` 定义 1–7）与计分顺序；**允许跳号**（`stage29.svg` 只有 7 号球），不要求 1..N 连续。
-- 所有绿圆的 `r` 应一致，它成为该台的 `ballRadius`。常见值：复刻关与标准台 `5.00` / `2.38`，附加台 `2.50`。
+- 所有绿圆的 `r` 应一致，它成为该台的 `ballRadius`。实测取值共 6 种：复刻关与标准台多为 `5.00`，附加台与部分复刻关为 `2.50` / `2.48` / `2.11` / `1.62`，`2.38` 仅 3 张台。
 - 绿圆同时是洪水填充的 seed；请画在台面内，不要压在库边上。解码器会在 `3*scale` 像素内就近找未被墙占据的点作为兜底。
 - **5 张标准台是例外**：球由 `js/standard.js` 定义，SVG 绿组只作 seed，因此不需要 `data-n`，也不需要 `<title>`。
 
@@ -61,23 +61,25 @@ fetch 文本 → parseSetup（title / 绿组 / 蓝组）
           → 封墙 → 开口 → 生成 view canvas
 ```
 
+解码结果按 `(url, scale, pocketScale, seeds)` 做 LRU 缓存（最多 3 项），命中时不再抓取或重采样；因此 `decode()` 返回的 `mask` 与 `view` 视为**只读共享**，调用方（`game.js` 的 `loadTable`）在 `clearStartDisks` 前先 `mask.slice()` 出一份私有副本。
+
 ## 6. 新增复刻关
 
 1. 复制 `stage01.svg` 作模板，另存为 `stageNN.svg`（两位补零）。
 2. 改 `<title>`——菜单「第 N 关」下方的小字与「本台」信息都取自它，复刻关必填。
 3. 画红线库边、蓝色袋口圈、绿色开球组；保持白底与 `viewBox`。
-4. 若关卡总数增加，修改 `js/game.js` 的 `STAGE_COUNT`（菜单按钮数量与球台 id 白名单都由它派生）。
+4. 若关卡总数增加，修改 `js/model.js` 的 `STAGE_COUNT`（菜单按钮数量与球台 id 白名单都由它派生）。
 5. 运行 `node assets/svg/check.mjs`。
 6. 运行 `python asset-version.py` 自动更新资源版本（双击 `启动游戏.bat` 时也会先执行）。
-   版本号按内容变化从 1 开始自增，会自动改写 `index.html` 的 `data-asset-v` 与 5 处 `?v=`，**不要手工编辑**。
+   版本号按内容变化从 1 开始自增，会自动改写 `index.html` 的 `data-asset-v` 与各资源的 `?v=`，**不要手工编辑**。
 7. 用 `启动游戏.bat` 启动本地服务，进菜单点新关，确认开球点、袋口进球与库边反弹。
 
 ## 7. 新增附加台
 
 1. 文件名即 id，仅用小写字母、数字与连字符（如 `arc-45.svg`）。
-2. 在 `js/game.js` 的 `EXTRA_ORDER` 中加入该 id——它决定「下一台」顺序，也进入球台 id 白名单。
+2. 在 `js/model.js` 的 `EXTRA_ORDER` 中加入该 id——它决定「下一台」顺序，也进入球台 id 白名单。
 3. 在 `index.html` 的 `.extra-tables` 中加 `<button type="button" class="table-btn" data-table="arc-45">45° 弧</button>`。
-4. 运行校验脚本；它会从 `EXTRA_ORDER` 与 HTML 按钮双向反查，遗漏任一侧都会报错。
+4. 运行校验脚本；它会从 `EXTRA_ORDER` 与 HTML 按钮双向反查，遗漏任一侧都会报错。条目数从源码与 HTML 派生，不需要改 `check.mjs`。
 
 ## 8. 常见错误与症状
 
@@ -96,9 +98,13 @@ fetch 文本 → parseSetup（title / 绿组 / 蓝组）
 node assets/svg/check.mjs
 ```
 
-零依赖，检查文件清单、`viewBox`、白底、颜色组、`data-n`、`<title>`、菜单按钮、标准规则按钮与资源版本一致性；任一项不符即以退出码 1 结束。新增或修改描摹文件后请务必执行。
+零依赖，检查文件清单、`viewBox`、白底、颜色组、`data-n`、`<title>`、菜单按钮、标准规则按钮与资源版本一致性；任一项不符即以退出码 1 结束。此外还核对：
 
-安全约定：`index.html` 的 CSP 只允许同源脚本/样式/图片，禁止内联脚本与 `object`/`base` 注入；描摹文件不得含 `<script>`、`<foreignObject>` 或 `on*` 事件属性；球台 id 在 `js/game.js` 中经白名单后才用于拼接 URL。SVG 均属本地同源静态文件，故不使用 SRI（SRI 适用于 CDN 上的 `<script>` / `<link>`）。
+- `index.html` 中每个本地 `<script>` / `<link>` 都带 `?v=` 且等于 `data-asset-v`（数量从标签派生，不写死）；
+- 5 张标准台的蓝圈与 `js/standard.js` 算出的袋口逐一对齐（容差 0.05）；
+- 通过 Python 调用 `asset-version.py --check` 确认资源指纹未过期（未安装 Python 时跳过并提示）。新增或修改描摹文件后请务必执行。
+
+安全约定：`index.html` 的 CSP 只允许同源脚本/样式/图片，禁止内联脚本与 `object`/`base` 注入；描摹文件不得含 `<script>`、`<foreignObject>` 或 `on*` 事件属性；球台 id 在 `js/model.js` 中经白名单后才用于拼接 URL。SVG 均属本地同源静态文件，故不使用 SRI（SRI 适用于 CDN 上的 `<script>` / `<link>`）。
 
 ## 10. 资源版本自动化
 
@@ -106,12 +112,12 @@ node assets/svg/check.mjs
 
 - 计算 `js/*.js`、`css/*.css`、`assets/svg/*.svg`、`assets/*.json`、`assets/*.jpg` 的字节，
   加上把版本标记规范化后的 `index.html`，取 SHA-256 作为内容指纹。
-- 指纹变化时版本号 +1，并改写 `index.html` 的 `data-asset-v` 与 5 处 `?v=`；
+- 指纹变化时版本号 +1，并改写 `index.html` 的 `data-asset-v` 与各资源的 `?v=` 标记；
   状态（当前版本 + 指纹）存于 `.asset-version.json`，随仓库提交。
 - `js/game.js` 的 `ASSET_V` 从 `data-asset-v` 读取，兜底值为 1。
 - `启动游戏.bat` 在启动本地服务前自动执行该脚本；手动可用
   `python asset-version.py`（必要时重生成）或 `python asset-version.py --check`（只校验，过期返回 1）。
-- `assets/svg/check.mjs` 会核对状态文件、HTML 标记与兜底值；但指纹是否过期由生成器的 `--check` 负责。
+- `assets/svg/check.mjs` 会核对状态文件、HTML 标记与兜底值，并调用 `asset-version.py --check` 确认指纹未过期（未安装 Python 时跳过）。
 
 因此新增描摹文件后不必（也不应）手工改 `?v=`，跑一次生成器即可。
 

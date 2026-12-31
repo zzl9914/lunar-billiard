@@ -4,6 +4,8 @@
 // Zero dependencies; exits non-zero when any table or integration point drifts.
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const svgDir = path.dirname(fileURLToPath(import.meta.url));
@@ -13,17 +15,25 @@ const errors = [];
 const warn = (file, message) => errors.push(file + ": " + message);
 
 const gameSrc = read("js/game.js");
+const modelSrc = read("js/model.js");
 const standardSrc = read("js/standard.js");
 const html = read("index.html");
 
-const stageCount = Number((gameSrc.match(/const STAGE_COUNT = (\d+);/) || [])[1]);
-const extraBlock = (gameSrc.match(/const EXTRA_ORDER = \[([\s\S]*?)\];/) || [])[1] || "";
+const stageCount = Number((modelSrc.match(/const STAGE_COUNT = (\d+);/) || [])[1]);
+const extraBlock = (modelSrc.match(/const EXTRA_ORDER = \[([\s\S]*?)\];/) || [])[1] || "";
 const extraIds = [...extraBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const standardOrderBlock = (modelSrc.match(/const STANDARD_ORDER = \[([\s\S]*?)\];/) || [])[1] || "";
+const standardOrder = [...standardOrderBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const standardIds = [...standardSrc.matchAll(/table: "([^"]+)"/g)].map((m) => m[1]);
 
-if (!Number.isInteger(stageCount) || stageCount < 1) warn("js/game.js", "STAGE_COUNT 缺失或非法");
-if (extraIds.length !== 18) warn("js/game.js", "EXTRA_ORDER 条目数异常：" + extraIds.length);
-if (standardIds.length !== 5) warn("js/standard.js", "标准台 id 数异常：" + standardIds.length);
+if (!Number.isInteger(stageCount) || stageCount < 1) warn("js/model.js", "STAGE_COUNT 缺失或非法");
+if (!extraIds.length) warn("js/model.js", "EXTRA_ORDER 为空");
+if (new Set(extraIds).size !== extraIds.length) warn("js/model.js", "EXTRA_ORDER 存在重复 id");
+if (!standardIds.length) warn("js/standard.js", "未找到标准台定义（table: \"...\"）");
+if (new Set(standardIds).size !== standardIds.length) warn("js/standard.js", "标准规则 table id 重复");
+if (standardOrder.join(" ") !== standardIds.join(" ")) {
+  warn("js/model.js", "STANDARD_ORDER 与 standard.js 的标准台顺序不一致：" + standardOrder.join(",") + " vs " + standardIds.join(","));
+}
 
 const stageIds = Array.from({ length: stageCount }, (_, i) => "stage" + String(i + 1).padStart(2, "0"));
 const expected = new Set([...stageIds, ...extraIds, ...standardIds]);
@@ -35,11 +45,22 @@ for (const id of actual) if (!expected.has(id)) warn(id + ".svg", "描摹文件�
 // --- integration points -------------------------------------------------
 const declared = Number((html.match(/data-asset-v="(\d+)"/) || [])[1]);
 if (!Number.isInteger(declared) || declared < 1) warn("index.html", "缺少 <html data-asset-v=\"...\">（由 asset-version.py 生成）");
-const htmlVersions = [...html.matchAll(/\?v=(\d+)/g)].map((m) => Number(m[1]));
-if (htmlVersions.length !== 5) warn("index.html", "预期 5 处 ?v= 资源标记，实际 " + htmlVersions.length);
-if (declared && htmlVersions.some((v) => v !== declared)) {
-  warn("index.html", "?v= 与 data-asset-v 不一致：" + [...new Set(htmlVersions)].join(",") + " vs " + declared);
+// Every local script/stylesheet tag must carry ?v=<declared>; the count is
+// derived from index.html so adding a script never needs a number here.
+const resourceTags = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"?#]+\.(?:js|css))(?:\?v=(\d+))?[^"]*"/g)].map((m) => ({
+  file: m[1],
+  v: m[2] === undefined ? null : Number(m[2]),
+}));
+if (!resourceTags.length) warn("index.html", "未找到本地 script/link 资源标签");
+for (const tag of resourceTags) {
+  if (!fs.existsSync(path.join(root, tag.file))) warn("index.html", "引用的资源文件不存在：" + tag.file);
+  if (tag.v === null) warn("index.html", tag.file + " 缺少 ?v= 资源版本标记");
+  else if (declared && tag.v !== declared) warn("index.html", tag.file + " 的 ?v=" + tag.v + " 与 data-asset-v=" + declared + " 不一致");
 }
+for (const file of fs.readdirSync(path.join(root, "js")).filter((f) => f.endsWith(".js"))) {
+  if (!resourceTags.some((tag) => tag.file === "js/" + file)) warn("js/" + file, "未在 index.html 中加载");
+}
+const htmlVersions = resourceTags.filter((t) => t.v !== null).map((t) => t.v);
 const fallback = Number((gameSrc.match(/dataset\.assetV\)\s*\|\|\s*(\d+);/) || [])[1]);
 if (fallback !== 1) warn("js/game.js", "ASSET_V 兜底值应为 1（计数起点），实际 " + fallback);
 const versionState = path.join(root, ".asset-version.json");
@@ -73,8 +94,6 @@ for (const id of actual) {
   const file = id + ".svg";
   if (!expected.has(id)) continue;
   const text = fs.readFileSync(path.join(svgDir, file), "utf8");
-  const isStage = stageIds.includes(id);
-  const isExtra = extraIds.includes(id);
   const isStandard = standardIds.includes(id);
 
   if (!/<svg\b[^>]*viewBox="0 0 256 240"/.test(text)) warn(file, "viewBox 必须是 \"0 0 256 240\"");
@@ -131,8 +150,71 @@ for (const id of actual) {
     }
     if (!seen.size) warn(file, "没有目标球");
   }
+}
 
-  if (!isStage && !isExtra && !isStandard) warn(file, "文件类别未识别");
+// --- standard tables: pockets are declared twice (standard.js + SVG blue rings)
+const sandbox = {};
+vm.createContext(sandbox);
+vm.runInContext(standardSrc, sandbox, { filename: "js/standard.js" });
+const Standard = sandbox.LunarStandard;
+if (!Standard || typeof Standard.build !== "function") {
+  warn("js/standard.js", "无法在沙箱中加载 LunarStandard");
+} else {
+  for (const id of standardIds) {
+    const table = Standard.build(id);
+    if (!table) {
+      warn("js/standard.js", "build() 无法生成标准台 " + id);
+      continue;
+    }
+    const text = fs.readFileSync(path.join(svgDir, id + ".svg"), "utf8");
+    const blue = text.match(/<g[^>]*stroke="#0000FF"[^>]*>([\s\S]*?)<\/g>/i);
+    const byPos = (a, b) => a.x - b.x || a.y - b.y;
+    const circles = blue
+      ? [...blue[1].matchAll(/<circle\b[^>]*>/g)].map((m) => ({
+          x: num(m[0], "cx"),
+          y: num(m[0], "cy"),
+          r: num(m[0], "r"),
+        })).sort(byPos)
+      : [];
+    const code = (table.pockets || []).map((p) => ({ x: p.x, y: p.y, r: p.r })).sort(byPos);
+    if (circles.length !== code.length) {
+      warn(id + ".svg", "蓝袋圈数 " + circles.length + " 与 standard.js 袋口数 " + code.length + " 不一致");
+      continue;
+    }
+    for (let i = 0; i < code.length; i++) {
+      const d = Math.hypot(circles[i].x - code[i].x, circles[i].y - code[i].y);
+      if (d > 0.05 || Math.abs(circles[i].r - code[i].r) > 0.05) {
+        warn(id + ".svg", "蓝袋圈与 standard.js 袋口不一致（偏差 " + d.toFixed(3) + "）");
+        break;
+      }
+    }
+  }
+}
+
+// --- asset version freshness: the single source of truth is asset-version.py
+function runVersionCheck() {
+  const script = path.join(root, "asset-version.py");
+  if (!fs.existsSync(script)) return { status: "missing" };
+  const attempts = [];
+  if (process.env.PYTHON) attempts.push([process.env.PYTHON, []]);
+  attempts.push(["python", []], ["py", ["-3"]]);
+  for (const [cmd, prefix] of attempts) {
+    const res = spawnSync(cmd, [...prefix, script, "--check"], { cwd: root, encoding: "utf8" });
+    if (res.error && res.error.code === "ENOENT") continue;
+    if (res.error) return { status: "error", output: res.error.message };
+    return { status: res.status === 0 ? "ok" : "stale", output: ((res.stdout || "") + (res.stderr || "")).trim() };
+  }
+  return { status: "unavailable" };
+}
+const versionCheck = runVersionCheck();
+if (versionCheck.status === "stale") {
+  warn(".asset-version.json", "资源指纹已过期，先运行 python asset-version.py（" + versionCheck.output + "）");
+} else if (versionCheck.status === "missing") {
+  warn(".asset-version.json", "缺少 asset-version.py，无法核对资源指纹");
+} else if (versionCheck.status === "unavailable") {
+  console.warn("提示：未找到 Python，跳过资源指纹新鲜度检查（由 asset-version.py --check 负责）。");
+} else if (versionCheck.status === "error") {
+  console.warn("提示：无法运行 asset-version.py --check（" + versionCheck.output + "），跳过指纹检查。");
 }
 
 // --- report -------------------------------------------------------------

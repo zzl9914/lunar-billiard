@@ -28,8 +28,11 @@
     return pockets;
   }
 
-  function parseSetup(svgText, label) {
+  function parseSetup(svgText, label, options) {
     const source = label || "SVG";
+    // Standard tables take their ball list from standard.js, so their green
+    // circles are flood-fill seeds only and legitimately carry no data-n.
+    const seedOnly = !!(options && options.seedOnly);
     const title = svgText.match(/<title>([^<]*)<\/title>/i);
     const group = svgText.match(/<g[^>]*stroke="#00ff00"[^>]*>([\s\S]*?)<\/g>/i);
     const balls = [];
@@ -64,7 +67,7 @@
             auto++;
           } while (used.has(auto));
           n = auto;
-          console.warn("[描摹协议] " + source + "：data-n 缺失或重复，改用序号 " + n, tag);
+          if (!seedOnly) console.warn("[描摹协议] " + source + "：data-n 缺失或重复，改用序号 " + n, tag);
         }
         used.add(n);
         balls.push({ n, x, y });
@@ -284,16 +287,42 @@
     }
   }
 
+  // Decoded tables are immutable from the caller's point of view: mask and view
+  // are shared by the cache, so game.js copies `mask` before editing it.
+  const DECODE_CACHE = new Map();
+  const DECODE_CACHE_LIMIT = 3;
+
+  function cacheKey(url, options) {
+    return [url, options.scale, options.pocketScale || 1, JSON.stringify(options.seeds || null)].join("|");
+  }
+
   async function decode(url, options) {
-    const scale = options.scale || 1;
+    if (typeof options.scale !== "number" || options.scale < 1) {
+      throw new Error(url + "：解码倍率无效");
+    }
+    const key = cacheKey(url, options);
+    const hit = DECODE_CACHE.get(key);
+    if (hit) {
+      // Refresh recency for the LRU eviction below.
+      DECODE_CACHE.delete(key);
+      DECODE_CACHE.set(key, hit);
+      return hit;
+    }
+    const decoded = await decodeFresh(url, options);
+    DECODE_CACHE.set(key, decoded);
+    while (DECODE_CACHE.size > DECODE_CACHE_LIMIT) {
+      DECODE_CACHE.delete(DECODE_CACHE.keys().next().value);
+    }
+    return decoded;
+  }
+
+  async function decodeFresh(url, options) {
+    const scale = options.scale;
     const pocketScale = options.pocketScale || 1;
     const w = NES_W * scale;
     const h = NES_H * scale;
     const svgText = await fetchText(url, options.timeout);
-    const setup = parseSetup(svgText, url);
-    if (typeof options.scale !== "number" || options.scale < 1) {
-      throw new Error(url + "：解码倍率无效");
-    }
+    const setup = parseSetup(svgText, url, { seedOnly: !!options.seedOnly });
     const pockets = setup.pockets.map((p) => ({
       x: p.x,
       y: p.y,

@@ -10,6 +10,9 @@
   const CUSHION_HEIGHT = 0.4;
   const TABLE_E = 0.42;
   const BASE_R = 5;
+  // The rolling pull was tuned per 1/180 s step; expressing it as a rate keeps
+  // it identical at the normal step and step-invariant in 计算模式 (dt/12).
+  const ROLL_REF_HZ = 180;
 
   function massOf(radius) {
     const scale = radius / BASE_R;
@@ -78,8 +81,9 @@
       }
       const rollWx = -ball.vy / ball.r;
       const rollWy = ball.vx / ball.r;
-      ball.wx += (rollWx - ball.wx) * rollW;
-      ball.wy += (rollWy - ball.wy) * rollW;
+      const k = 1 - Math.pow(1 - rollW, dt * ROLL_REF_HZ);
+      ball.wx += (rollWx - ball.wx) * k;
+      ball.wy += (rollWy - ball.wy) * k;
     }
     if (ball.wz !== 0) {
       const decay = SPIN_MU * G * dt / ball.r;
