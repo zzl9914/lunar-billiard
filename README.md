@@ -1,6 +1,8 @@
 # Lunar Biliard
 
-《Lunar Ball》的现代复刻。在浏览器中打开 `index.html`，或用本地静态服务器访问本目录。
+《Lunar Ball》的现代复刻。双击 `启动游戏.bat` 即可开始。
+
+也可以手动启动本地服务器：
 
 ```bash
 python -m http.server 8765
