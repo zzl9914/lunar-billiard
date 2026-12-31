@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lunar Biliard</title>
+  <link rel="stylesheet" href="css/game.css?v=70" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-kicker">REPLICATED IN 2025</span>
+        <strong>Lunar Biliard</strong>
+      </div>
+      <div class="top-meta" id="topMeta">选择球台开始对局</div>
+      <button type="button" id="menuBtn" class="ghost">球台菜单</button>
+    </header>
+
+    <main class="layout">
+      <section class="table-wrap">
+        <canvas id="table" width="768" height="720" aria-label="球台"></canvas>
+        <div id="banner" class="banner hidden"></div>
+      </section>
+
+      <aside class="panel">
+        <section class="card">
+          <h2>对局</h2>
+          <div class="scoreboard">
+            <div id="p1Box" class="player active">
+              <span>球员 1</span>
+              <strong id="p1Score">0</strong>
+            </div>
+            <div id="p2Box" class="player">
+              <span>球员 2</span>
+              <strong id="p2Score">0</strong>
+            </div>
+          </div>
+          <p id="turnText" class="turn-text">等待开球</p>
+          <p id="ruleText" class="hint">打进任意目标球可继续击球。空杆、未碰到球或白球落袋，换对方击球。</p>
+          <p id="ruleStatus" class="hint">当前是复刻规则。</p>
+        </section>
+
+        <section class="card">
+          <h2>击球</h2>
+          <label>力度 <span id="powerVal">62</span>
+            <input id="power" type="range" min="8" max="100" value="62" />
+          </label>
+          <label>仰角 <span id="elevVal">0°</span>
+            <input id="elev" type="range" min="0" max="70" value="0" />
+          </label>
+          <div class="tip-row">
+            <div>
+              <div class="tip-label">杆头击点</div>
+              <canvas id="tip" width="132" height="132" aria-label="杆头击点"></canvas>
+            </div>
+            <div class="tip-help">
+              <p>拖动白点调整击点。</p>
+              <p>上下：高杆 / 低杆</p>
+              <p>左右：侧旋</p>
+              <p>仰角加大可跳球或扎杆。</p>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="shootBtn" class="primary">击球</button>
+            <button type="button" id="resetTipBtn" class="ghost">击点回中</button>
+          </div>
+          <p class="hint">移动鼠标瞄准，点击屏幕定住大体方向。定住后可调击球点和力度、仰角，再点屏幕换到当前方向。滚轮或 Q / E 微调。空格击球。自由球时拖动白球。</p>
+        </section>
+
+        <section class="card">
+          <h2>本台</h2>
+          <p id="stageInfo">尚未选择球台</p>
+          <p id="modeInfo">白球半径 5.0</p>
+          <div class="btn-row">
+            <button type="button" id="restartBtn" class="ghost">重开本台</button>
+            <button type="button" id="nextBtn" class="ghost">下一台</button>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div id="cover" class="cover">
+    <canvas id="coverCanvas" width="256" height="240" aria-label="封面"></canvas>
+  </div>
+
+  <div id="menu" class="menu hidden">
+    <div class="menu-card">
+      <div class="menu-head">
+        <div>
+          <p class="brand-kicker">REPLICATED IN 2025</p>
+          <h1>Lunar Biliard</h1>
+        </div>
+        <button type="button" id="menuCloseBtn" class="ghost">关闭菜单</button>
+      </div>
+      <p class="menu-lead">球型变体和规则都在这里选择。打球时请先打开菜单，避免误触。</p>
+
+      <div class="menu-columns">
+        <section class="menu-col variant-col">
+          <h2>球型变体</h2>
+          <div class="mode-switch">
+            <button type="button" class="mode-btn" data-big="1">大母球模式</button>
+            <button type="button" class="mode-btn" data-calc="1">计算模式</button>
+          </div>
+          <p id="modeNote" class="hint">大母球模式中，母球半径增大 50%。计算模式中，所有球的半径缩小到原先的 10%，球会发光，鼠标附近会放大显示在框内。标准规则也可以打开这两个开关。大母球模式只加大开局母球，并把标准球台的袋口和袋洞放大 50%，球台本身仍是标准尺寸。三库开伦打开大母球模式时，双方母球都增大 50%。</p>
+        </section>
+
+        <section class="menu-col rules-col">
+          <h2>规则</h2>
+          <div class="rule-columns">
+            <section class="rule-subcol">
+              <h3>标准规则</h3>
+              <div class="rule-switch">
+                <button type="button" class="rule-btn" data-rules="snooker">斯诺克</button>
+                <button type="button" class="rule-btn" data-rules="eight">美式八球</button>
+                <button type="button" class="rule-btn" data-rules="nine">美式九球</button>
+                <button type="button" class="rule-btn" data-rules="russian">俄式金字塔</button>
+                <button type="button" class="rule-btn" data-rules="carom">三库开伦</button>
+              </div>
+              <p id="standardRuleText" class="hint">选择一种标准规则开始对局。</p>
+            </section>
+
+            <section class="rule-subcol">
+              <h3>复刻规则</h3>
+              <div id="stageGrid" class="stage-grid"></div>
+            </section>
+
+            <section class="rule-subcol">
+              <h3>附加规则</h3>
+              <div class="extra-tables">
+                <button type="button" class="table-btn" data-table="fanmade">饭制球台</button>
+                <button type="button" class="table-btn" data-table="pentagon">正五边形</button>
+                <button type="button" class="table-btn" data-table="pentagon-flat">扁五边形</button>
+                <button type="button" class="table-btn" data-table="pentagon-notch">凸包五边形</button>
+                <button type="button" class="table-btn" data-table="hexagon">正六边形</button>
+                <button type="button" class="table-btn" data-table="hexagon-flat">扁六边形</button>
+                <button type="button" class="table-btn" data-table="hexagon-notch">凸包六边形</button>
+                <button type="button" class="table-btn" data-table="heptagon">正七边形</button>
+                <button type="button" class="table-btn" data-table="heptagon-flat">扁七边形</button>
+                <button type="button" class="table-btn" data-table="heptagon-notch">凸包七边形</button>
+                <button type="button" class="table-btn" data-table="circle">圆形</button>
+                <button type="button" class="table-btn" data-table="arc-60">60° 弧</button>
+                <button type="button" class="table-btn" data-table="arc-90">90° 弧</button>
+                <button type="button" class="table-btn" data-table="arc-120">120° 弧</button>
+                <button type="button" class="table-btn" data-table="arc-180">180° 弧</button>
+                <button type="button" class="table-btn" data-table="arc-240">240° 弧</button>
+                <button type="button" class="table-btn" data-table="arc-270">270° 弧</button>
+                <button type="button" class="table-btn" data-table="ellipse">椭圆形</button>
+              </div>
+            </section>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/physics.js?v=70"></script>
+  <script src="js/standard.js?v=70"></script>
+  <script src="js/game.js?v=70"></script>
+</body>
+</html>
