@@ -32,15 +32,19 @@ def resources():
 
 
 def fingerprint(index_text):
-    """Hash resource bytes plus a version-normalized copy of index.html."""
+    """Hash resource bytes plus a version-normalized copy of index.html.
+
+    Line endings are normalized so that a Windows checkout (core.autocrlf)
+    and a Unix checkout produce the same version instead of bumping it once.
+    """
     digest = hashlib.sha256()
     for path in resources():
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     normalized = re.sub(r"\?v=\d+", "?v=@", index_text)
     normalized = re.sub(r'data-asset-v="\d+"', 'data-asset-v="@"', normalized)
-    digest.update(normalized.encode("utf-8"))
+    digest.update(normalized.replace("\r\n", "\n").encode("utf-8"))
     return digest.hexdigest()
 
 
